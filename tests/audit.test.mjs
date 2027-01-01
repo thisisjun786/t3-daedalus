@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -176,7 +176,7 @@ describe('atomic wave convergence', () => {
   });
 
   it('counts one defect reported by four passes as one new core drift', () => {
-    const separate = (ids) => ids.map((id) => confirm([id], { root_cause: 'Resume  reads stale ORDER' }));
+    const separate = (ids) => ids.map((id) => confirm([id], { root_cause: 'resume  reads stale order ' }));
     const merged = (ids) => [confirm(ids, { root_cause: 'resume reads stale order' })];
     for (const verdicts of [separate, merged]) {
       const state = stateOf();
@@ -238,6 +238,34 @@ describe('atomic wave convergence', () => {
       ]),
     );
     assert.equal(evaluateAudit(state).waves[0].new_core, 1);
+  });
+
+  it('keeps look-alike causes on other items apart, even after an earlier one was rejected', () => {
+    const state = stateOf();
+    runWave(state, { 'O-L1': 1 });
+    const cause = evaluateAudit(state).findings[0].root_cause;
+    state.adjudications.push(adjudication(state, 2, [{ update: 'D01', status: 'rejected', reason: 'not-reproduced', cite: 'cmd: npm test' }]));
+    runWave(state);
+    state.passes.push(pass(state, 3, 'Z', [raw('b', { ref: 'core/b' }), raw('path /foo'), raw('path /Foo')]));
+    state.adjudications.push(adjudication(state, 3, [
+      confirm(['3:Z:1'], { root_cause: cause }), confirm(['3:Z:2'], { root_cause: 'drops /foo' }), confirm(['3:Z:3'], { root_cause: 'drops /Foo' }),
+    ]));
+    const live = evaluateAudit(state);
+    assert.deepEqual([live.waves[2].new_core, live.status, live.streak], [3, 'active', 0]);
+  });
+
+  it('does not add up two partial Decisions passes', () => {
+    const edit = (id) => ({ id: `contract:${id}`, change: 'edited', may_weaken: false, fields: {} });
+    const state = stateOf({ contract_edits: [edit('core/a'), edit('core/b')] });
+    for (const skip of ['contract:core/b', 'contract:core/a']) {
+      const { wave, current } = evaluateAudit(state);
+      for (const { seat } of current.open) {
+        const p = pass(state, wave, seat);
+        p.coverage = p.coverage.filter((c) => c.ref !== skip);
+        state.passes.push(p);
+      }
+    }
+    assert.deepEqual(evaluateAudit(state).lenses, ['L1', 'L2', 'L3']);
   });
 
   it('counts an update that swaps in another root cause as new', () => {
@@ -326,6 +354,8 @@ describe('zoom-out and stop status', () => {
     runWave(state);
     const z = pass(state, 2, 'Z', [], { model: MODELS.O });
     throwsCode(() => evaluateAudit({ ...state, passes: [...state.passes, z] }), 'AUDIT_INVALID', /fallback_reason/);
+    const fake = pass(state, 2, 'Z', [], { coverage: [{ ref: 'missing/card', cite: 'src/a.mjs:1', checked: 'ok' }] });
+    throwsCode(() => evaluateAudit({ ...state, passes: [...state.passes, fake] }), 'AUDIT_INVALID', /unknown ref/);
     z.fallback_reason = 'neon is not authenticated';
     assert.equal(evaluateAudit({ ...state, passes: [...state.passes, z] }).status, 'converged');
   });
@@ -413,9 +443,9 @@ describe('receipts', () => {
 });
 
 describe('bucket guardrails', () => {
-  const judge = (verdict, overrides) => {
+  const judge = (verdict, overrides, report = raw()) => {
     const state = stateOf(overrides);
-    state.passes.push(pass(state, 1, 'O-L1', [raw()]));
+    state.passes.push(pass(state, 1, 'O-L1', [report]));
     state.adjudications.push(adjudication(state, 1, [verdict]));
     return evaluateAudit(state).findings[0];
   };
@@ -442,7 +472,7 @@ describe('bucket guardrails', () => {
       [{ behavior_invariant_proof: undefined }, /behavior_invariant_proof/],
       [{ behavior_invariant_proof: { ...complete.behavior_invariant_proof, defaults: '' } }, /behavior_invariant_proof/],
       [{ improvement_proof: undefined }, /improvement_proof/],
-      [{ improvement_proof: { ...complete.improvement_proof, after: 120 } }, /improvement_proof/],
+      [{ improvement_proof: { ...complete.improvement_proof, after: '120.0' } }, /improvement_proof/],
       [{ improvement_proof: { metric: {}, before: 2, after: 1, regression_check: false } }, /improvement_proof/],
       [{ improvement_proof: { ...complete.improvement_proof, before: 'slow', after: 'fast' } }, /improvement_proof/],
       [{ core: true }, /core must be false/],
@@ -455,7 +485,9 @@ describe('bucket guardrails', () => {
       { map: { items: [{ id: 'core/a', done_when: ['Loose (test)'] }] }, decisions: { entries: [] } },
     );
     throwsCode(() => judge(withDeparture(), { contract_edits }), 'DEPARTURE_REJECTED', /contract:core\/a/);
-    assert.equal(judge(withDeparture({ ref: 'core/b', requirement: 'core/b.done_when[0]' }), { contract_edits }).ref, 'core/b');
+    const elsewhere = { ref: 'core/b', requirement: 'core/b.done_when[0]' };
+    throwsCode(() => judge(withDeparture(elsewhere), { contract_edits }), 'DEPARTURE_REJECTED', /contract:core\/a/);
+    assert.equal(judge(withDeparture(elsewhere), { contract_edits }, raw('b', { ref: 'core/b' })).ref, 'core/b');
   });
 
   it('ignores an update that names nothing', () => {
@@ -468,6 +500,18 @@ describe('bucket guardrails', () => {
     assert.deepEqual(contractEdits(before, tree({ line: 'l', name: 'n' }, { now: 'x', date: '2026-01-01', id: 'd1' })), []);
     const edits = contractEdits(before, tree({ name: 'n', line: 'm' }, { id: 'd1', now: 'x', date: '2026-02-02' }));
     assert.deepEqual(edits.map((e) => [e.id, e.may_weaken]), [['contract:decision/d1', true], ['contract:decision:d1', false]]);
+  });
+
+  it('finds a weakened card folded into a clean departure, listed or merged later', () => {
+    const contract_edits = [{ id: 'contract:core/b', change: 'edited', may_weaken: true, fields: {} }];
+    const build = (verdicts) => {
+      const state = stateOf({ contract_edits });
+      state.passes.push(pass(state, 1, 'O-L1', [raw(), raw('b', { ref: 'core/b' })]));
+      state.adjudications.push(adjudication(state, 1, verdicts));
+      return () => evaluateAudit(state);
+    };
+    throwsCode(build([withDeparture({ candidates: ['1:O-L1:1', '1:O-L1:2'] })]), 'DEPARTURE_REJECTED', /core\/b/);
+    throwsCode(build([withDeparture(), { candidates: ['1:O-L1:2'], status: 'duplicate', duplicate_of: 'D01' }]), 'DEPARTURE_REJECTED', /core\/b/);
   });
 
   it('makes intent-drift carry its question', () => {
@@ -588,6 +632,16 @@ describe('goal audit open', () => {
     assert.ok(!existsSync(fx.out));
   });
 
+  it('refuses a HEAD that moved while GitHub was being asked', () => {
+    const fx = fixture();
+    const runGh = () => {
+      fx.setMap([card('core/a'), card('core/b'), card('core/late')]);
+      fx.commit();
+      return '[]';
+    };
+    throwsCode(() => fx.open({ gh: true, runGh }), 'HEAD_MOVED');
+  });
+
   it('records through a symlink into the real file and keeps it private', () => {
     const fx = fixture();
     const { state } = fx.open();
@@ -646,6 +700,8 @@ describe('bias-free briefs', () => {
 describe('goal audit CLI', () => {
   it('round-trips open, next, record and packet from the default location', () => {
     const fx = fixture();
+    const out = join(fx.home, 'my audits/one.json');
+    assert.ok(fx.run('open', '--no-gh', '--out', out).stdout.includes(`next --file '${out}'`));
     const ok = (...args) => {
       const res = fx.run(...args);
       assert.equal(res.status, 0, res.stderr);
@@ -654,6 +710,8 @@ describe('goal audit CLI', () => {
     assert.match(ok('open', '--no-gh', '--max', '10'), /Opened audit loop m1-[0-9a-f]{12}/);
     const [file] = [join(fx.home, '.local/share/t3-workflow/audits/demo')].map((d) => join(d, `m1-${fx.base.slice(0, 12)}.json`));
     assert.ok(existsSync(file));
+    renameSync(file, join(fx.home, 'real.json'));
+    symlinkSync(join(fx.home, 'real.json'), file);
     const state = JSON.parse(readFileSync(file, 'utf8'));
     const record = (receipt) => {
       const path = join(fx.home, `receipt-${++serial}.json`);
@@ -691,6 +749,7 @@ describe('goal audit CLI', () => {
     assert.match(packet, /## 1\. Fix now \(1\)[\s\S]*D01[\s\S]*## 2\. Adopt \(1\)[\s\S]*D02[\s\S]*## 3\. Ask the user once \(1\)[\s\S]*Keep the new default\?[\s\S]*## 4\./);
     assert.equal(JSON.parse(ok('packet', '--json')).fix_now[0].id, 'D01');
     ok('packet', '--public');
+    assert.equal(JSON.parse(readFileSync(join(fx.home, 'real.json'), 'utf8')).passes.length, 9);
     assert.equal(git(fx.root, 'status', '--porcelain'), '');
   });
 

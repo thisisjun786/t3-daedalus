@@ -202,7 +202,7 @@ function runAuditCommand([sub, ...args], flags, dir) {
       const { state } = res;
       console.log(`Opened audit loop ${state.loop} at ${state.sha.slice(0, 12)} -> ${res.path}`);
       console.log(`  scope: ${state.scope.cards.length} cards, ${state.scope.gates.length} gates, ${state.contract_edits.length} contract edits since base, budget ${state.max}`);
-      console.log(`  next: run \`daedalus goal audit next${flags.out ? ` --file ${res.path}` : ''}\``);
+      console.log(`  next: run \`daedalus goal audit next${flags.out ? ` --file '${res.path.replaceAll("'", `'\\''`)}'` : ''}\``);
       return;
     }
     case 'next': {

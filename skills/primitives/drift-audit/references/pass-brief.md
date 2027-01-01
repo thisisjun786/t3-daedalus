@@ -42,8 +42,8 @@ One JSON file per call to `daedalus goal audit record`. Unknown keys are rejecte
 ```
 
 - `cite` is `path#symbol`, `path:line`, `cmd:<command>`, or `commit:<sha>`. Locations are repository paths without spaces.
-- `ref` is a card, gate, or contract edit ID. Findings may also use `journey:<kebab-name>`, and zoom-out coverage may name any journey.
-- Together, the passes of a wave must cover every card and gate, and the L4 seat must cover every contract edit. Otherwise the wave cannot extend the streak, and the L4 lens does not count as run until every contract edit was covered.
+- `ref` is a card, gate, or contract edit ID. Findings and zoom-out coverage may also use `journey:<kebab-name>`.
+- Together, the passes of a wave must cover every card and gate, and the L4 seat must cover every contract edit. Otherwise the wave cannot extend the streak, and the L4 lens counts as run only when one L4 pass covered them all.
 - `model` is the seat's `target`, as `model` or `providerInstanceId/model`.
 - A zoom-out that ran on `opus` also needs `fallback_reason`.
 
@@ -68,6 +68,7 @@ One JSON file per call to `daedalus goal audit record`. Unknown keys are rejecte
 }
 ```
 
+- Identical `root_cause`, `ref`, and `location` merge on their own. Merge the same defect seen in different places yourself, by listing its candidates together.
 - Other fields default to the first candidate's. `recheck` or `citation` must be the adjudicator's own.
 - `status` is `confirmed`, `duplicate` (with `duplicate_of`), `rejected`, `unverified`, or `contested`.
 - Reject reasons: `tracked`, `decision-backed`, `external`, `not-reproduced`, each with `cite`.

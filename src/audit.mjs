@@ -68,9 +68,12 @@ const isCite = (v) => isLocation(v) || (isLine(v) && CITE_RE.test(v));
 /** Stable text of a JSON value. Object key order carries no meaning. */
 const canonical = (v) => JSON.stringify(v ?? null, (_, x) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 const same = (a, b) => canonical(a) === canonical(b);
-const normalize = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+/** Two findings are the same defect only when cause, item and place all match. Case can be the whole difference. */
+const defectKey = (f) => JSON.stringify([f.root_cause.trim().replace(/\s+/g, ' '), f.ref, f.location]);
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
+/** "10", 10 and "10.0" are one measurement. */
+const measure = (v) => String(v).trim().replace(/\d+(?:\.\d+)?/g, (n) => String(Number(n)));
 const isMeasure = (v) => Number.isFinite(v) || (isText(v) && /\d/.test(v));
 
 function fail(message, code = 'AUDIT_INVALID') {
@@ -243,8 +246,8 @@ function checkPass(pass, seat, state, refs) {
   for (const c of pass.coverage) {
     onlyKeys(c, ['ref', 'cite', 'checked'], `${label}.coverage`);
     need(
-      seat.seat === 'Z' ? isLine(c.ref) : refs.has(c.ref),
-      `${label}.coverage: unknown ref "${c.ref}"`,
+      refs.has(c.ref) || (seat.seat === 'Z' && typeof c.ref === 'string' && JOURNEY_RE.test(c.ref)),
+      `${label}.coverage: unknown ref "${c.ref}"${seat.seat === 'Z' ? ', use a known ID or journey:<kebab-name>' : ''}`,
     );
     need(isCite(c.cite), `${label}.coverage(${c.ref}): cite must be path#symbol, path:line, cmd:<command> or commit:<sha>`);
     need(isText(c.checked), `${label}.coverage(${c.ref}): checked must say what was observed`);
@@ -302,17 +305,25 @@ function checkDeparture(f, state, label) {
   const gain = f.improvement_proof;
   need(
     isObject(gain) && isText(gain.metric) && isText(gain.regression_check) && isMeasure(gain.before) && isMeasure(gain.after)
-      && String(gain.before).trim() !== String(gain.after).trim(),
+      && measure(gain.before) !== measure(gain.after),
     `${at} needs improvement_proof with metric, differing measured before and after, and regression_check. ${redirect}`,
     'DEPARTURE_REJECTED',
   );
-  const targets = [f.ref, f.requirement].filter(Boolean);
+  need(!f.core, `${at} changes no behavior, so core must be false`, 'DEPARTURE_REJECTED');
+}
+
+/** Every report folded into a departure counts here, or a weakened card could hide behind a clean one. */
+function checkUnweakened(reports, state, label) {
+  const targets = reports.flatMap((r) => [r.ref, r.requirement]).filter(Boolean);
   const weakened = state.contract_edits.find((e) => {
     const id = e.id.slice('contract:'.length);
     return e.may_weaken && targets.some((t) => t === e.id || t === id || t.startsWith(`${id}.`));
   });
-  need(!weakened, `${at} touches ${weakened?.id}, whose contract lost or reworded text since base. ${redirect}`, 'DEPARTURE_REJECTED');
-  need(!f.core, `${at} changes no behavior, so core must be false`, 'DEPARTURE_REJECTED');
+  need(
+    !weakened,
+    `${label}: better-departure touches ${weakened?.id}, whose contract lost or reworded text since base. Classify it as intent-drift instead`,
+    'DEPARTURE_REJECTED',
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -326,10 +337,15 @@ function createRegistry(state, refs) {
   const candidates = new Map();
   let lastId = 0;
 
-  const settledCauses = new Set();
+  let settled = new Set();
   const open = (key) => isText(key) && items.find((i) => (i.id === key || i.candidates.includes(key)) && i.status !== 'duplicate');
 
-  function merge(into, item, ids) {
+  const reports = (ids) => ids.map((id) => candidates.get(id).raw);
+
+  function merge(into, item, ids, label) {
+    if (into.fields.bucket === 'better-departure') {
+      checkUnweakened([...reports(ids), ...(item ? [item.fields] : [])], state, label);
+    }
     into.candidates.push(...ids);
     if (item) Object.assign(item, { status: 'duplicate', candidates: [] });
   }
@@ -366,7 +382,7 @@ function createRegistry(state, refs) {
     if (status === 'duplicate') {
       const target = open(verdict.duplicate_of);
       need(target && target !== item && target.status === 'confirmed', `${label}: duplicate_of must name a confirmed finding`);
-      merge(target, item, item ? item.candidates : ids);
+      merge(target, item, item ? item.candidates : ids, label);
       return;
     }
     need(verdict.duplicate_of === undefined, `${label}: duplicate_of belongs to status duplicate`);
@@ -374,14 +390,15 @@ function createRegistry(state, refs) {
     const fields = { ...source, ...pick(verdict, VERDICT_KEYS.filter((k) => !['candidates', 'update', 'status'].includes(k))) };
     if (status === 'confirmed') {
       checkConfirmed(fields, verdict, state, refs, label);
+      if (fields.bucket === 'better-departure') checkUnweakened([fields, ...reports(item ? item.candidates : ids)], state, label);
       const twin = items.find((i) => i !== item && i.status === 'confirmed'
-        && normalize(i.fields.root_cause) === normalize(fields.root_cause));
+        && defectKey(i.fields) === defectKey(fields));
       if (twin) {
         need(
           twin.fields.bucket === fields.bucket && twin.fields.core === fields.core,
-          `${label}: root cause already registered as ${twin.id} with another bucket or core value, update ${twin.id} instead`,
+          `${label}: this defect is already registered as ${twin.id} with another bucket or core value, update ${twin.id} instead`,
         );
-        merge(twin, item, item ? item.candidates : ids);
+        merge(twin, item, item ? item.candidates : ids, label);
         return;
       }
     } else if (status === 'rejected') {
@@ -404,14 +421,14 @@ function createRegistry(state, refs) {
   }
 
   /**
-   * Count core root causes confirmed now and never counted before. Counting causes instead of verdicts means a merge
-   * inside the wave counts once, and an update that swaps in another cause still counts as new.
+   * Count core findings that stand confirmed now and did not at the last settlement. Counting what stands instead of
+   * verdicts means a merge inside the wave counts once, while an update that swaps in another defect counts as new.
    */
   function settleCore() {
-    const causes = items.filter((i) => i.status === 'confirmed' && i.fields.core).map((i) => normalize(i.fields.root_cause));
-    const fresh = causes.filter((c) => !settledCauses.has(c));
-    for (const c of fresh) settledCauses.add(c);
-    return fresh.length;
+    const standing = items.filter((i) => i.status === 'confirmed' && i.fields.core).map((i) => `${i.id} ${defectKey(i.fields)}`);
+    const fresh = standing.filter((k) => !settled.has(k)).length;
+    settled = new Set(standing);
+    return fresh;
   }
 
   return {
@@ -481,7 +498,7 @@ export function evaluateAudit(state) {
   const refs = knownRefs(state);
   const registry = createRegistry(state, refs);
   const ctx = {
-    streak: 0, families: new Set(), lenses: new Set(), decided: new Set(), zoomSpent: false, used: 0, ordinal: 0, prevNewCore: 0,
+    streak: 0, families: new Set(), lenses: new Set(), zoomSpent: false, used: 0, ordinal: 0, prevNewCore: 0,
   };
   const waves = [];
   const resetStreak = () => {
@@ -565,7 +582,6 @@ export function evaluateAudit(state) {
     const refsOf = (list) => new Set(list.flatMap((p) => p.coverage.map((c) => c.ref)));
     const covered = refsOf(passes);
     const decided = refsOf(passes.filter((p) => seats.get(p.seat).lens === 'L4'));
-    for (const r of decided) ctx.decided.add(r);
     const edits = state.contract_edits.map((e) => e.id);
     const uncovered = plan.kind === 'zoom-out' ? [] : [
       ...[...state.scope.cards, ...state.scope.gates].map((s) => s.id).filter((r) => !covered.has(r)),
@@ -575,8 +591,8 @@ export function evaluateAudit(state) {
     // An omitted seat spends its slot without becoming a pass, so a loop of omissions still ends.
     ctx.used += all.length;
     for (const s of all) {
-      // The Decisions lens has not really run until every contract edit was looked at.
-      const ran = s.state === 'filled' && s.lens !== 'Z' && (s.lens !== 'L4' || edits.every((r) => ctx.decided.has(r)));
+      // A Decisions seat that skipped a contract edit did not run its lens.
+      const ran = s.state === 'filled' && s.lens !== 'Z' && (s.lens !== 'L4' || edits.every((r) => decided.has(r)));
       if (ran) ctx.lenses.add(s.lens);
     }
     if (newCore || omitted.length || uncovered.length) resetStreak();
@@ -650,10 +666,11 @@ function findAudit({ dir = process.cwd(), file } = {}) {
   const folder = dirname(outsideGit(join(defaultAuditDir(map.project.id), 'any.json')));
   const files = existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.json')) : [];
   need(files.length, `No audit loop for "${map.project.id}". Run \`daedalus goal audit open\` or pass --file`, 'MISSING_FILE');
-  return files
+  const newest = files
     .map((f) => join(folder, f))
     .map((path) => ({ path, at: String(readJsonFile(path, `audit ${path}`)?.opened_at ?? '') }))
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.path < b.path ? 1 : -1))[0].path;
+  return outsideGit(newest);
 }
 
 function loadAudit(options) {
@@ -724,6 +741,13 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
   const path = resolveLedgerPath(ledgerPath, map.project?.id);
   if (loop !== undefined) need(ID_RE.test(loop), '--loop: use letters, digits, ".", "_" or "-"', 'INVALID_LOOP');
   if (out) outsideGit(out);
+  need(probeGitRepo(root) === 'repo', 'An audit pins a commit, so the target must be a git repository', 'GIT_FAILED');
+  const readHead = () => {
+    const head = runGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']);
+    need(head.ok && SHA_RE.test(head.stdout.trim()), `Cannot read HEAD of the target repository: ${head.stderr}`, 'GIT_FAILED');
+    return head.stdout.trim();
+  };
+  const sha = readHead();
   // Runs `daedalus check` on the map as well, so a loop never starts on a broken baseline.
   need(existsSync(path), `Missing required file: goal ledger ${path}`, 'MISSING_FILE');
   const raw = readFileSync(path);
@@ -732,10 +756,7 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
   need(existsSync(path) && readFileSync(path).equals(raw), 'The goal ledger changed while it was being checked. Run open again', 'LEDGER_CHANGED');
   const ledger = JSON.parse(raw.toString('utf8'));
 
-  need(probeGitRepo(root) === 'repo', 'An audit pins a commit, so the target must be a git repository', 'GIT_FAILED');
-  const head = runGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']);
-  const sha = head.stdout.trim();
-  need(head.ok && SHA_RE.test(sha), `Cannot read HEAD of the target repository: ${head.stderr}`, 'GIT_FAILED');
+  need(readHead() === sha, 'HEAD moved while the baseline was being checked. Run open again', 'HEAD_MOVED');
   const status = runGit(root, ['status', '--porcelain', '--untracked-files=all']);
   need(status.ok, `git status failed: ${status.stderr}`, 'GIT_FAILED');
   const mapStatus = runGit(root, ['status', '--porcelain', '--untracked-files=all', '--', DESIGN_MAP_DIR]);
