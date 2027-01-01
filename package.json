@@ -1,7 +1,7 @@
 {
   "name": "t3-daedalus",
-  "version": "0.2.2",
-  "description": "Daedalus for T3 Code — Design Map, anti-shallow agent briefs, 40 cross-runtime skills, and a hardened goal ledger.",
+  "version": "0.3.0",
+  "description": "Daedalus for T3 Code — Design Map, anti-shallow agent briefs, 41 cross-runtime skills, and a hardened goal ledger.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -23,7 +23,8 @@
     "./projects": "./src/projects.mjs",
     "./server": "./src/server.mjs",
     "./ci-kit": "./src/ci-kit.mjs",
-    "./goal": "./src/goal.mjs"
+    "./goal": "./src/goal.mjs",
+    "./audit": "./src/audit.mjs"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",

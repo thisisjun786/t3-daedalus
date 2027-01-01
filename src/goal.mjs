@@ -56,7 +56,7 @@ function fail(message, code, extra = {}) {
 // Ledger location: thread links and PR state are private, so they never live in a repository.
 // ---------------------------------------------------------------------------
 
-function expandHome(path) {
+export function expandHome(path) {
   return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path;
 }
 
@@ -70,15 +70,26 @@ function realpathOfNearest(path) {
   return parent === path ? path : join(realpathOfNearest(parent), basename(path));
 }
 
-export function resolveLedgerPath(ledger, projectId) {
-  const path = resolve(ledger ? expandHome(ledger) : defaultLedgerPath(projectId));
+/** A bare repository has no `.git` entry, so recognize its own layout. */
+function insideBareRepo(start) {
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (['HEAD', 'objects', 'refs'].every((name) => existsSync(join(dir, name)))) return true;
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+/** Resolve a path for private state, refusing any location inside a git repository. */
+export function resolveOutsideGit(rawPath, label, code) {
+  const path = resolve(expandHome(rawPath));
   // Check both spellings: a symlink may lead into a repository, or sit inside one.
   for (const candidate of [path, realpathOfNearest(path)]) {
-    if (findGitRoot(dirname(candidate))) {
-      fail(`Goal ledger must live outside any git working tree: ${path}`, 'LEDGER_IN_REPO');
-    }
+    if (findGitRoot(dirname(candidate)) || insideBareRepo(dirname(candidate))) fail(`${label} must live outside any git working tree: ${path}`, code);
   }
   return path;
+}
+
+export function resolveLedgerPath(ledger, projectId) {
+  return resolveOutsideGit(ledger || defaultLedgerPath(projectId), 'Goal ledger', 'LEDGER_IN_REPO');
 }
 
 // ---------------------------------------------------------------------------

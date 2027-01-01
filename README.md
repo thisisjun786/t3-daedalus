@@ -6,31 +6,31 @@
 
 `t3-daedalus` is the unified, zero-dependency engineering harness combining:
 1. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, `design-map` compat alias) — strict `.design-map/` drift & git-commit proof checker, hardened milestone `goal` ledger engine, anti-shallow brief compiler, self-hosted 2-tab multi-project web hub, and 6 SHA-pinned reusable GitHub Actions workflows.
-2. **40 Cross-Runtime Agent Skills** — 4 cognitive entry doors (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena) routing **36 shared primitives** adapted from **xQc prompting loops**, **Paperthin verification skills**, and **Lauren Tan's pstack engineering kit** (25 principles + 19 T3-adapted playbooks), plus `harden` and Design-Map-gated `goal-ledger`.
+2. **41 Cross-Runtime Agent Skills** — 4 cognitive entry doors (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena) routing **37 shared primitives** adapted from **xQc prompting loops**, **Paperthin verification skills**, and **Lauren Tan's pstack engineering kit** (25 principles + 19 T3-adapted playbooks), plus `harden`, Design-Map-gated `goal-ledger`, and multi-pass `drift-audit`.
 
 ## Architecture
 
 ```text
 t3-daedalus/
 ├── bin/               daedalus.mjs · design-map.mjs (compat shim)
-├── src/               Zero-dep Node >=22 ESM engine (schema, check, goal, brief, build, issue, hub, ci-kit)
+├── src/               Zero-dep Node >=22 ESM engine (schema, check, goal, audit, brief, build, issue, hub, ci-kit)
 ├── tests/             Node built-in test runner (`npm test`)
 ├── skills/
 │   ├── doors/         fw · fu · fg · fc (4 entry points, supporting sw and vs suffixes)
-│   └── primitives/    36 shared skills in an acyclic DAG (including devkit, harden, goal-ledger)
+│   └── primitives/    37 shared skills in an acyclic DAG (including devkit, harden, goal-ledger, drift-audit)
 ├── scripts/gates/     Strict skill & repo contract gate (`npm run check`)
 ├── .github/workflows/ Reusable CI kit (6 hardened workflows) + repo CI
 ├── deploy/            Hardened non-root Docker hub & systemd auto-sync scripts
-└── install.sh         Installs all 40 skills across local runtimes (+ optional CLI symlinks)
+└── install.sh         Installs all 41 skills across local runtimes (+ optional CLI symlinks)
 ```
 
 ## Quick Start
 
 ```sh
-# 1. Verify all 40 skills + run full Node test suite
+# 1. Verify all 41 skills + run full Node test suite
 npm run check && npm test
 
-# 2. Install all 40 skills across local runtimes (and link daedalus/ddl/design-map into ~/.local/bin)
+# 2. Install all 41 skills across local runtimes (and link daedalus/ddl/design-map into ~/.local/bin)
 ./install.sh --with-cli
 
 # 3. Initialize & validate a repository's Design Map
@@ -44,6 +44,12 @@ daedalus goal check --gh
 daedalus goal next --gh
 daedalus goal brief <track-id>
 daedalus goal check --final --gh
+
+# 5. Audit drift at a checkpoint (read-only, state stored OUTSIDE git)
+daedalus goal audit open --max 10
+daedalus goal audit next --json          # seats and briefs for the next wave
+daedalus goal audit record receipt.json  # one file per pass, adjudication, refill or settlement
+daedalus goal audit packet
 ```
 
 ## The 4 Doors (`skills/doors/`)
@@ -55,9 +61,9 @@ daedalus goal check --final --gh
 | **[fg](skills/doors/fg/SKILL.md)** | `fgsw`, `fgvs` | Cook, apply devkit playbooks, swarm across T3 models, harden, verify delivery | |
 | **[fc](skills/doors/fc/SKILL.md)** | `fcsw`, `fcvs` | Verify real artifacts, interrogate with repros, run blunt verdicts | Yes |
 
-## The 36 Shared Primitives (`skills/primitives/`)
+## The 37 Shared Primitives (`skills/primitives/`)
 
-- **Swarm, Arena & Milestone Orchestration:** [`swarm`](skills/primitives/swarm/SKILL.md), [`goal-ledger`](skills/primitives/goal-ledger/SKILL.md) (Design-Map-gated milestone cycle & `/goal` wave driver; refuses to run without `.design-map/`), [`fre`](skills/primitives/fre/SKILL.md) (reverse engineering on the uncensored lane via externally installed REA `reverse-engineer-anything`), [`arena`](skills/primitives/arena/SKILL.md)
+- **Swarm, Arena & Milestone Orchestration:** [`swarm`](skills/primitives/swarm/SKILL.md), [`goal-ledger`](skills/primitives/goal-ledger/SKILL.md) (Design-Map-gated milestone cycle & `/goal` wave driver; refuses to run without `.design-map/`), [`drift-audit`](skills/primitives/drift-audit/SKILL.md) (read-only multi-pass drift audit that stops on evidence and hands back one Drift Packet), [`fre`](skills/primitives/fre/SKILL.md) (reverse engineering on the uncensored lane via externally installed REA `reverse-engineer-anything`), [`arena`](skills/primitives/arena/SKILL.md)
 - **Engineering Devkit & Hardening:** [`devkit`](skills/primitives/devkit/SKILL.md) ([25 principles](skills/primitives/devkit/references/principles.md) + [19 T3 playbooks](skills/primitives/devkit/references/playbooks.md)), [`harden`](skills/primitives/harden/SKILL.md) (profiled speedup, safe code deletion, past bug fixes -> property tests, implicit invariants + concurrency/TOCTOU self-attack, prose-to-code enforcement), [`architect`](skills/primitives/architect/SKILL.md), [`tdd`](skills/primitives/tdd/SKILL.md), [`figure-it-out`](skills/primitives/figure-it-out/SKILL.md), [`show-me-your-work`](skills/primitives/show-me-your-work/SKILL.md)
 - **Intent, Framing & Scope:** [`decode`](skills/primitives/decode/SKILL.md), [`sharpen`](skills/primitives/sharpen/SKILL.md), [`reframe`](skills/primitives/reframe/SKILL.md), [`readback`](skills/primitives/readback/SKILL.md), [`aim`](skills/primitives/aim/SKILL.md), [`trim`](skills/primitives/trim/SKILL.md)
 - **Build, Clean & Learn:** [`cook`](skills/primitives/cook/SKILL.md), [`fullsend`](skills/primitives/fullsend/SKILL.md), [`clean-v0`](skills/primitives/clean-v0/SKILL.md), [`debloat`](skills/primitives/debloat/SKILL.md), [`backprop`](skills/primitives/backprop/SKILL.md)
@@ -75,6 +81,10 @@ daedalus goal     init --milestone <id> [--dir <path>] [--ledger <path>] [--forc
 daedalus goal     check [--dir <path>] [--ledger <path>] [--final] [--gh]
 daedalus goal     next [--dir <path>] [--ledger <path>] [--gh] [--json]
 daedalus goal     brief <track-id> [--dir <path>] [--ledger <path>] [--blocklist <path>]
+daedalus goal     audit open [--dir <path>] [--ledger <path>] [--out <path>] [--loop <id>] [--max <N>] [--no-gh]
+daedalus goal     audit next [--dir <path>] [--file <audit.json>] [--json]
+daedalus goal     audit record <receipt.json> [--dir <path>] [--file <audit.json>]
+daedalus goal     audit packet [--dir <path>] [--file <audit.json>] [--json] [--public] [--blocklist <path>]
 daedalus project  add|list|remove ... [--data <dir>]
 daedalus draft    push|clear --hub <url> --project <id> [--dir <repo>]
 daedalus serve    [--data <dir>] [--host 127.0.0.1] [--port 8796]

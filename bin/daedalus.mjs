@@ -11,6 +11,15 @@ import { addProject, listProjects, removeProject } from '../src/projects.mjs';
 import { updateDraft } from '../src/draft-client.mjs';
 import { startServer } from '../src/server.mjs';
 import {
+  formatAuditNext,
+  formatPacket,
+  formatRecord,
+  nextAudit,
+  openAudit,
+  packetAudit,
+  recordAudit,
+} from '../src/audit.mjs';
+import {
   checkGoal,
   formatGoalCheck,
   formatNext,
@@ -68,6 +77,17 @@ Commands:
            Compile a launch brief. Fails if private text would leak.
            Ledgers live outside git (default ~/.local/share/t3-workflow/goals/<project-id>.json).
 
+  goal audit  open [--dir <repo>] [--ledger <path>] [--out <path>] [--loop <id>] [--max <N>] [--no-gh]
+           Check the baseline, pin HEAD, freeze the ledger hash and list contract edits since base.
+           next [--dir <repo>] [--file <audit.json>] [--json]
+           Print the next wave of audit seats with briefs, the candidates to adjudicate, or the stop status.
+           record <receipt.json> [--dir <repo>] [--file <audit.json>]
+           Record one receipt: pass, refill, adjudication or settle (omitted seats).
+           packet [--dir <repo>] [--file <audit.json>] [--json] [--public] [--blocklist <path>]
+           Render the Drift Packet. --public fails if private text would leak.
+           Audit state lives outside git (default ~/.local/share/t3-workflow/audits/<project-id>/<loop-id>.json).
+           Without --file, next, record and packet use the most recently opened loop.
+
 Global Options:
   -h, --help      Show this help message
   -v, --version   Show version
@@ -95,6 +115,9 @@ function parseArgs(argv) {
     'milestone',
     'ledger',
     'blocklist',
+    'loop',
+    'max',
+    'file',
   ]);
 
   for (let i = 0; i < argv.length; i++) {
@@ -134,31 +157,83 @@ const GOAL_USAGE = {
   next: { flags: ['dir', 'ledger', 'gh', 'json'], args: 0 },
   brief: { flags: ['dir', 'ledger', 'blocklist'], args: 1 },
 };
-const GOAL_SWITCHES = new Set(['force', 'final', 'gh', 'json']);
+const AUDIT_USAGE = {
+  open: { flags: ['dir', 'ledger', 'out', 'loop', 'max', 'no-gh'], args: 0 },
+  next: { flags: ['dir', 'file', 'json'], args: 0 },
+  record: { flags: ['dir', 'file'], args: 1 },
+  packet: { flags: ['dir', 'file', 'json', 'public', 'blocklist'], args: 0 },
+};
+const GOAL_SWITCHES = new Set(['force', 'final', 'gh', 'no-gh', 'json', 'public']);
 
 // A mistyped --final must not silently run the weaker check, so unknown flags are errors here.
 function assertGoalArgs(sub, args, flags) {
   const usage = Object.hasOwn(GOAL_USAGE, sub ?? '') ? GOAL_USAGE[sub] : null;
   if (!usage || args.length !== usage.args) {
     throw new Error(
-      'Usage: daedalus goal <init --milestone <id> | check [--final] [--gh] | next [--gh] [--json] | brief <track-id>> [--dir <repo>] [--ledger <path>]',
+      'Usage: daedalus goal <init --milestone <id> | check [--final] [--gh] | next [--gh] [--json] | brief <track-id> | audit ...> [--dir <repo>] [--ledger <path>]',
     );
   }
+  assertGoalFlags(usage, `goal ${sub}`, flags);
+}
+
+function assertGoalFlags(usage, name, flags) {
   for (const [key, value] of Object.entries(flags)) {
-    if (!usage.flags.includes(key)) throw new Error(`Unknown option --${key} for goal ${sub}`);
+    if (!usage.flags.includes(key)) throw new Error(`Unknown option --${key} for ${name}`);
     if (GOAL_SWITCHES.has(key) && value !== true) throw new Error(`Option --${key} takes no value`);
     if (!GOAL_SWITCHES.has(key) && !value) throw new Error(`Option --${key} requires a value`);
   }
 }
 
+function runAuditCommand([sub, ...args], flags, dir) {
+  const usage = Object.hasOwn(AUDIT_USAGE, sub ?? '') ? AUDIT_USAGE[sub] : null;
+  if (!usage || args.length !== usage.args) {
+    throw new Error(
+      'Usage: daedalus goal audit <open [--max <N>] [--no-gh] | next [--json] | record <receipt.json> | packet [--json] [--public]> [--dir <repo>] [--file <audit.json>]',
+    );
+  }
+  assertGoalFlags(usage, `goal audit ${sub}`, flags);
+  const options = { dir, file: flags.file };
+  switch (sub) {
+    case 'open': {
+      const res = openAudit(dir, {
+        ledger: flags.ledger, out: flags.out, loop: flags.loop, max: flags.max, gh: flags['no-gh'] !== true,
+      });
+      for (const w of res.warnings) console.error(`warning: ${w}`);
+      const { state } = res;
+      console.log(`Opened audit loop ${state.loop} at ${state.sha.slice(0, 12)} -> ${res.path}`);
+      console.log(`  scope: ${state.scope.cards.length} cards, ${state.scope.gates.length} gates, ${state.contract_edits.length} contract edits since base, budget ${state.max}`);
+      console.log(`  next: run \`daedalus goal audit next${flags.out ? ` --file '${res.path.replaceAll("'", `'\\''`)}'` : ''}\``);
+      return;
+    }
+    case 'next': {
+      const res = nextAudit(options);
+      console.log(flags.json ? JSON.stringify(res, null, 2) : formatAuditNext(res));
+      return;
+    }
+    case 'record':
+      console.log(formatRecord(recordAudit(args[0], options)));
+      return;
+    case 'packet': {
+      const res = packetAudit({ ...options, public: flags.public === true, blocklist: flags.blocklist });
+      if (res.private_lines) {
+        console.error('warning: this packet holds private text, keep it outside git');
+      }
+      console.log(flags.json ? JSON.stringify(res, null, 2) : formatPacket(res).trimEnd());
+    }
+  }
+}
+
 function runGoalCommand([sub, ...args], flags, dir) {
-  assertGoalArgs(sub, args, flags);
+  if (sub !== 'audit') assertGoalArgs(sub, args, flags);
   const options = { ledger: flags.ledger, gh: flags.gh === true };
   const warn = (warnings = []) => {
     for (const w of warnings) console.error(`warning: ${w}`);
   };
   try {
     switch (sub) {
+      case 'audit':
+        runAuditCommand(args, flags, dir);
+        return;
       case 'init': {
         const res = initGoal(dir, { ...options, milestone: flags.milestone, force: flags.force === true });
         console.log(`Seeded ${res.cards} cards of milestone "${res.milestone}" at base ${res.base.slice(0, 12)} -> ${res.path}`);
