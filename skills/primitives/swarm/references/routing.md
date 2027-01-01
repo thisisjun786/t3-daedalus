@@ -81,3 +81,5 @@ Route each slice independently by both its shape and how hard or high-stakes it 
 | `checkpoint` | Hold teams, merge into one tested build, report a one-screen summary, then resume |
 | `tell the other guys` | Relay the update via `t3_thread_send` to every affected local or remote session and confirm who got it |
 | `hash that` / `never ...` | Broadcast a session-wide ban or cancel a prior instruction across active sessions |
+
+`checkpoint` here is a merge and sync spell. A `drift-audit` checkpoint is a different thing: a read-only multi-pass audit of one pinned commit against its goal ledger, started by a door or by `goal-ledger` and never by `swarm`. When both are due, run the `checkpoint` merge first so the audit pins the merged commit. Audit seats arrive with their own brief, which is pasted verbatim instead of the worker brief above.

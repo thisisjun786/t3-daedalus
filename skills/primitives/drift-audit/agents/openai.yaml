@@ -1,0 +1,4 @@
+interface:
+  display_name: "drift-audit"
+  short_description: "Audit goal drift in fresh passes until evidence settles"
+  default_prompt: "Use $drift-audit to check this goal ledger for drift in fresh cross-model passes and return one Drift Packet."

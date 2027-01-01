@@ -20,7 +20,12 @@ Eliminate dropped milestone cards, stale hand-maintained ledgers, missing `Door 
    - Always land `Wave 0` (constitutional ADR / `.design-map/` updates and stale issue cleanup) before dispatching tracks that depend on updated rules.
    - For each ready track, compile the launch brief with `daedalus goal brief <track-id>` (guarantees `Door / Playbook:` first line, 3-layer SSOT pointers, and zero private-path leaks) and launch via `swarm` Tier 2 PR team-lead sessions (pairing core merged units with trailing `harden` tracks per `swarm`).
    - After each PR confirms `MERGED` on GitHub, update the track's `pr` and `merged` fields in the private ledger and re-run `daedalus goal check` and `daedalus goal next --gh`.
-6. **Final scoring & next re-dialogue:** When all tracks finish, run `daedalus goal check --final --gh` to prove every `do` card is `verified` with a real `main` commit, every `move` card moved, and every exit gate has verified proof. Present the midpoint report and open the next re-dialogue when requested.
+6. **Checkpoint drift audit:** At each phase boundary, and always before `--final`, hold merges and ledger edits, then Call the Skill tool with "drift-audit" (default 10 passes, raise it for a large milestone, for example 20). Act on the returned Drift Packet by section:
+   - **Fix now (`unmet-or-defect`):** fix immediately in this session or a ready track.
+   - **Adopt (`better-departure`):** adopt without asking, sync the map, ADR, and ledger, and report a short summary afterwards.
+   - **Ask the user once (`intent-drift`):** collect everything into one confirmation while unrelated fixes continue.
+   - **Not drift or unverified:** leave tracked and decision-backed items alone, and report unverified ones as open.
+7. **Final scoring & next re-dialogue:** When all tracks finish, run `daedalus goal check --final --gh` to prove every `do` card is `verified` with a real `main` commit, every `move` card moved, and every exit gate has verified proof. Present the midpoint report and open the next re-dialogue when requested.
 
 ## Rules
 
@@ -28,6 +33,7 @@ Eliminate dropped milestone cards, stale hand-maintained ledgers, missing `Door 
 - Never store the goal ledger file inside a git repository; keep private thread links, PR tracking, and host notes strictly in the external private ledger (`~/.local/share/t3-workflow/goals/`).
 - Never copy card status, `done_when` text, wave numbers, or completion percentages into prose; always compute live state via `daedalus goal check` and `daedalus goal next`.
 - Under read-only doors (`fu`, `fw`, `fc`), stop after Step 4 (validated ledger and readiness plan) without launching PRs or editing repository files.
+- Never edit `done_when` or a gate to make a drift finding disappear, and never report an audit as converged unless `daedalus goal audit packet` says so.
 - Never bypass `daedalus goal brief` private-leak failures or mark a track merged before GitHub confirms `MERGED`.
 
 ## Verification
@@ -36,4 +42,5 @@ Before reporting a checkpoint or completion, confirm:
 
 1. `daedalus check` and `daedalus goal check` (plus `--final` at cycle end) exited `0` with observed output.
 2. Every launched track used a `daedalus goal brief` output with a valid `Door / Playbook:` header and zero private-leak errors.
-3. No private ledger file, thread link, or local path was written inside the target git repository.
+3. The latest phase boundary has a Drift Packet whose sections were each acted on, or the gap is stated.
+4. No private ledger or audit file, thread link, or local path was written inside the target git repository.

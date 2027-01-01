@@ -25,6 +25,7 @@ Separate real working quality from plausible-looking AI slop and self-reported "
    - Attacking a plan before effort is committed: Call the Skill tool with "redteam".
    - Zero-context handoff check and fake/fallback scan: Call the Skill tool twice, for "coldread" and "demock".
    - Weighing multiple independent model reviews strictly by cited evidence: Call the Skill tool with "adjudicate".
+   - Multi-pass drift verification of a goal ledger or milestone on a repository that contains `.design-map/map.json`: Call the Skill tool with "drift-audit", return its Drift Packet, and stop.
    - Auditing against engineering principles when relevant: Call the Skill tool with "devkit".
    - Auditing or verifying claims about an app, game, binary, firmware, or shipped artifact, or checking a reference report or design doc against the real artifact: Call the Skill tool with "fre" (read-only, uncensored lane, depends on the installed REA skill).
 
