@@ -4,7 +4,9 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkLoadedDesignMap, probeGitRepo, runGit } from './check.mjs';
-import { resolveOutsideGit } from './goal.mjs';
+import { resolveOutsideGit } from './private-path.mjs';
+import { formatVerify, verifyExitCode, verifyQa } from './qa-proof.mjs';
+import { formatRun, runQa } from './qa-run.mjs';
 import {
   DEFAULT_RELEASE_CAP,
   QA_CONFIG_PATH,
@@ -29,8 +31,15 @@ const USAGE = `Usage: daedalus qa <command> [options]
           Select the offline scenarios a change makes due. Exits 1 on a contract regression (always strict).
   matrix  [--out <file>] [--dir <repo>]
           Print or write the Markdown feature-to-scenario matrix.
-  run, verify
-          Not yet implemented.`;
+  run     --base <ref> | --scope <due|full|release>  [--lane <id>] [--head <ref>] [--prior <file>]
+          [--sign <signer-id> [--key <path>] [--publish]] [--authorize-live] [--out <file>] [--json] [--dir <repo>]
+          Run scenarios at HEAD and classify them. Exits 1 unless every verdict is PASS or GAP.
+          due and full run the offline tier only. release adds the capped core live and manual scenarios,
+          and refuses to start a live one without --authorize-live.
+          --sign stores an Ed25519 receipt outside git, and --publish posts it on the commit.
+  verify  --base <sha> [--head <sha>] [--lane <id>] [--receipts <dir>] [--gh] [--repo <owner/name>] [--json] [--dir <repo>]
+          Check signed receipts for the due signed lanes, trusting only the signers in the base commit.
+          Exits 0 when satisfied, 1 when blocked, and 2 while a receipt is missing.`;
 
 const GLOBAL_PATH_CANDIDATES = [
   'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock',
@@ -60,6 +69,16 @@ One JSON file per user-facing feature, named \`<feature-id>.json\`. Scenario IDs
   ]
 }
 \`\`\`
+
+A lane's \`runner\` command reads one JSON request on stdin and prints one JSON verdict per scenario and line on stdout.
+Everything else belongs on stderr.
+
+\`\`\`text
+stdin   {"protocol":1,"sha":"...","lane":"offline","scenarios":[{"id","title","cards","entry","tier","input","expect","requires_engines"}]}
+stdout  {"id":"sign-in.happy-path","outcome":"pass","exit":0,"observed":"Welcome back","engines_observed":[]}
+\`\`\`
+
+\`outcome\` is \`pass\`, \`fail\` or \`blocked\`. Extra output, a missing verdict, a timeout or a non-zero exit never counts as a pass.
 
 A verified card needs at least one \`offline\` scenario and no open \`gap\`.
 `;
@@ -173,6 +192,8 @@ function runInit(args) {
   return 0;
 }
 
+const readPrior = (path) => (path ? parsePrior(readJsonFile(resolve(path), '--prior file')) : []);
+
 function runDue(args) {
   const flags = parse(args, {
     base: { type: 'string' }, head: { type: 'string' }, prior: { type: 'string' },
@@ -180,7 +201,7 @@ function runDue(args) {
   }, 'due');
   if (flags.help) return help();
   if (!flags.base) throw new DesignMapError('qa due requires --base <ref>', { code: 'USAGE' });
-  const prior = flags.prior ? parsePrior(readJsonFile(resolve(flags.prior), '--prior file')) : [];
+  const prior = readPrior(flags.prior);
   const res = computeDue(flags.dir, { base: flags.base, head: flags.head, prior });
   if (!flags.head && probeGitRepo(flags.dir) === 'repo') {
     const status = runGit(flags.dir, ['status', '--porcelain']);
@@ -209,6 +230,37 @@ function runMatrix(args) {
   return 0;
 }
 
+async function runRun(args) {
+  const text = { type: 'string' };
+  const flag = { type: 'boolean' };
+  const flags = parse(args, {
+    scope: text, lane: text, base: text, head: text, prior: text, sign: text, key: text, out: text,
+    publish: flag, 'authorize-live': flag, json: flag,
+  }, 'run');
+  if (flags.help) return help();
+  const res = await runQa(flags.dir, {
+    scope: flags.scope, lane: flags.lane, base: flags.base, head: flags.head, prior: readPrior(flags.prior),
+    sign: flags.sign, key: flags.key, publish: flags.publish, authorizeLive: flags['authorize-live'],
+  });
+  for (const w of res.warnings) console.error(`warning: ${w}`);
+  const report = JSON.stringify(res, null, 2);
+  if (flags.out) writeFileAtomic(resolve(flags.out), `${report}\n`);
+  console.log(flags.json ? report : formatRun(res));
+  return res.ok ? 0 : 1;
+}
+
+function runVerify(args) {
+  const text = { type: 'string' };
+  const flags = parse(args, {
+    base: text, head: text, lane: text, receipts: text, repo: text, gh: { type: 'boolean' }, json: { type: 'boolean' },
+  }, 'verify');
+  if (flags.help) return help();
+  if (!flags.base) throw new DesignMapError('qa verify requires --base <sha>', { code: 'USAGE' });
+  const res = verifyQa(flags.dir, flags);
+  console.log(flags.json ? JSON.stringify(res, null, 2) : formatVerify(res));
+  return verifyExitCode(res);
+}
+
 /** Run `daedalus qa <args>` and return the exit code. */
 export async function runQaCommand([sub, ...args]) {
   if ([undefined, 'help', '-h', '--help'].includes(sub)) {
@@ -219,10 +271,8 @@ export async function runQaCommand([sub, ...args]) {
     case 'init': return runInit(args);
     case 'due': return runDue(args);
     case 'matrix': return runMatrix(args);
-    case 'run':
-    case 'verify':
-      console.error(`daedalus qa ${sub}: not yet implemented; landing in PR B`);
-      return 2;
+    case 'run': return runRun(args);
+    case 'verify': return runVerify(args);
     default:
       console.error(`Unknown qa command "${sub}".\n\n${USAGE}`);
       return 2;

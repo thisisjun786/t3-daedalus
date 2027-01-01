@@ -1,0 +1,296 @@
+name: Reusable QA Gate
+
+# Two tiers, each called from its own workflow. Require both checks: "<caller job> / QA Offline" and "<caller job> / QA Proof".
+#   mode: offline  on pull_request         Runs the pull request's code with a read-only token and no secrets.
+#   mode: proof    on pull_request_target  Verifies signed receipts from git objects. Never checks out pull request code.
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: offline (run a CI lane on pull_request) or proof (verify signed receipts on pull_request_target)
+        type: string
+        required: true
+      design_map_ref:
+        description: Git ref or commit SHA of thisisjun786/t3-daedalus that provides the trusted CLI. Pin a full SHA
+        type: string
+        required: true
+      lane:
+        description: QA lane to run or verify. Offline mode needs one, proof mode checks every signed lane when empty
+        type: string
+        required: false
+        default: ''
+      working_directory:
+        description: Directory containing .design-map/
+        type: string
+        required: false
+        default: '.'
+      runs_on:
+        description: Runner label for offline mode, or a JSON array of labels
+        type: string
+        required: false
+        default: 'ubuntu-latest'
+      node_version:
+        description: Node.js version for offline mode
+        type: string
+        required: false
+        default: '24'
+      setup_cmd:
+        description: Shell command that builds or installs the product before offline mode runs the lane
+        type: string
+        required: false
+        default: ''
+      timeout_seconds:
+        description: Maximum seconds proof mode waits for missing receipts (up to 3000)
+        type: number
+        required: false
+        default: 600
+      poll_interval_seconds:
+        description: Seconds between receipt checks in proof mode
+        type: number
+        required: false
+        default: 20
+
+permissions: {}
+
+jobs:
+  # GitHub reports a skipped job as successful. Each job therefore carries its required name only in the mode that runs it,
+  # so the skipped half of a call can never satisfy the other half's required check. An unknown mode lands here and fails.
+  qa-offline:
+    name: ${{ inputs.mode == 'offline' && 'QA Offline' || 'Offline tier not selected' }}
+    if: inputs.mode != 'proof'
+    runs-on: ${{ startsWith(inputs.runs_on, '[') && fromJSON(inputs.runs_on) || inputs.runs_on }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate the call
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          LANE: ${{ inputs.lane }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" != "offline" ]; then
+            echo "::error::mode must be offline or proof"
+            exit 1
+          fi
+          # This job executes pull request code, so it must never run with the privileges of pull_request_target.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "::error::mode offline only runs on pull_request"
+            exit 1
+          fi
+          if ! [[ "$LANE" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+            echo "::error::mode offline needs a kebab-case lane"
+            exit 1
+          fi
+
+      - name: Checkout the pull request head
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Prepare daedalus toolkit
+        shell: bash
+        env:
+          REQUESTED_REF: ${{ inputs.design_map_ref }}
+        run: |
+          set -euo pipefail
+          KIT_DIR="${RUNNER_TEMP}/daedalus-kit"
+          rm -rf "$KIT_DIR"
+          git init -q "$KIT_DIR"
+          git -C "$KIT_DIR" fetch -q --depth 1 -- "https://github.com/thisisjun786/t3-daedalus.git" "$REQUESTED_REF"
+          git -C "$KIT_DIR" checkout -q FETCH_HEAD
+
+      # Prior failures only ever add scenarios, so a missing or unusable report is logged and ignored.
+      - name: Fetch the previous report of this pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE: ${{ inputs.lane }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+        run: |
+          set -euo pipefail
+          PRIOR_DIR="${RUNNER_TEMP}/qa-prior"
+          rm -rf "$PRIOR_DIR"
+          mkdir -p "$PRIOR_DIR"
+          if ! gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=qa-report-${LANE}&per_page=100" > "${PRIOR_DIR}/list.json"; then
+            echo "Could not list artifacts, continuing without prior failures."
+            exit 0
+          fi
+          # shellcheck disable=SC2016
+          ARTIFACT_ID="$(node -e '
+            const { artifacts } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const mine = artifacts.filter((a) => !a.expired && a.workflow_run?.head_branch === process.env.HEAD_REF
+              && String(a.workflow_run?.head_repository_id) === process.env.HEAD_REPO_ID);
+            mine.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+            console.log(mine[0]?.id ?? "");
+          ' "${PRIOR_DIR}/list.json")"
+          if [ -z "$ARTIFACT_ID" ]; then
+            echo "No previous report for this pull request."
+            exit 0
+          fi
+          # shellcheck disable=SC2016
+          if gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" > "${PRIOR_DIR}/report.zip" \
+            && unzip -p "${PRIOR_DIR}/report.zip" qa-report.json > "${PRIOR_DIR}/candidate.json" \
+            && node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              import { pathToFileURL } from "node:url";
+              const { parsePrior } = await import(pathToFileURL(process.argv[1]));
+              console.log(`${parsePrior(JSON.parse(readFileSync(process.argv[2], "utf8"))).length} prior failures`);
+            ' "${RUNNER_TEMP}/daedalus-kit/src/qa.mjs" "${PRIOR_DIR}/candidate.json"; then
+            mv "${PRIOR_DIR}/candidate.json" "${PRIOR_DIR}/prior.json"
+          else
+            echo "The previous report is unusable, continuing without prior failures."
+          fi
+
+      - name: Set up the product
+        if: inputs.setup_cmd != ''
+        shell: bash
+        working-directory: ${{ inputs.working_directory }}
+        env:
+          SETUP_CMD: ${{ inputs.setup_cmd }}
+        run: bash -euo pipefail -c "$SETUP_CMD"
+
+      - name: Run due offline scenarios
+        shell: bash
+        working-directory: ${{ inputs.working_directory }}
+        env:
+          LANE: ${{ inputs.lane }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=(qa run --lane "$LANE" --base "$BASE_SHA" --out "${RUNNER_TEMP}/qa-report.json")
+          if [ -f "${RUNNER_TEMP}/qa-prior/prior.json" ]; then
+            args+=(--prior "${RUNNER_TEMP}/qa-prior/prior.json")
+          fi
+          node "${RUNNER_TEMP}/daedalus-kit/bin/daedalus.mjs" "${args[@]}"
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-report-${{ inputs.lane }}
+          path: ${{ runner.temp }}/qa-report.json
+          if-no-files-found: warn
+          overwrite: true
+
+  qa-proof:
+    name: ${{ inputs.mode == 'proof' && 'QA Proof' || 'Proof tier not selected' }}
+    if: inputs.mode == 'proof'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Validate the call
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
+          POLL_INTERVAL_SECONDS: ${{ inputs.poll_interval_seconds }}
+        run: |
+          set -euo pipefail
+          # On pull_request the pull request could edit the workflow that calls this check.
+          if [ "$EVENT_NAME" != "pull_request_target" ]; then
+            echo "::error::mode proof only runs on pull_request_target"
+            exit 1
+          fi
+          if ! [[ "$TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || [ "$TIMEOUT_SECONDS" -gt 3000 ]; then
+            echo "::error::timeout_seconds must be an integer from 0 to 3000"
+            exit 1
+          fi
+          if ! [[ "$POLL_INTERVAL_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::poll_interval_seconds must be a positive integer"
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Prepare daedalus toolkit
+        shell: bash
+        env:
+          REQUESTED_REF: ${{ inputs.design_map_ref }}
+        run: |
+          set -euo pipefail
+          KIT_DIR="${RUNNER_TEMP}/daedalus-kit"
+          rm -rf "$KIT_DIR"
+          git init -q "$KIT_DIR"
+          git -C "$KIT_DIR" fetch -q --depth 1 -- "https://github.com/thisisjun786/t3-daedalus.git" "$REQUESTED_REF"
+          git -C "$KIT_DIR" checkout -q FETCH_HEAD
+
+      - name: Fetch git objects without a checkout
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${AUTH}"
+          TARGET="${RUNNER_TEMP}/qa-target"
+          rm -rf "$TARGET"
+          git init -q "$TARGET"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH}" \
+            git -C "$TARGET" fetch -q --no-tags -- "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Verify signed receipts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LANE: ${{ inputs.lane }}
+          WORKING_DIRECTORY: ${{ inputs.working_directory }}
+          TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
+          POLL_INTERVAL_SECONDS: ${{ inputs.poll_interval_seconds }}
+        run: |
+          set -euo pipefail
+          # Git needs the directory to exist. Its files are never written.
+          DIR="${RUNNER_TEMP}/qa-target/${WORKING_DIRECTORY}"
+          mkdir -p "$DIR"
+          args=(qa verify --dir "$DIR" --base "$BASE_SHA" --head "$HEAD_SHA" --gh --repo "$GITHUB_REPOSITORY")
+          if [ -n "$LANE" ]; then
+            args+=(--lane "$LANE")
+          fi
+
+          # The report quotes the pull request's own contract, which must not be read as workflow commands.
+          GUARD="$(openssl rand -hex 16)"
+          DEADLINE=$((SECONDS + TIMEOUT_SECONDS))
+          while true; do
+            STATUS=0
+            OUTPUT="$(node "${RUNNER_TEMP}/daedalus-kit/bin/daedalus.mjs" "${args[@]}" 2>&1)" || STATUS=$?
+            if [ "$STATUS" -ne 2 ] || [ "$SECONDS" -ge "$DEADLINE" ]; then
+              break
+            fi
+            echo "Waiting for signed receipts ($((DEADLINE - SECONDS))s left)."
+            sleep "$POLL_INTERVAL_SECONDS"
+          done
+
+          echo "::stop-commands::${GUARD}"
+          printf '%s\n' "$OUTPUT"
+          echo "::${GUARD}::"
+          {
+            echo "### QA Proof"
+            echo ""
+            printf '%s\n' "$OUTPUT" | sed 's/^/    /'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$STATUS" -eq 2 ]; then
+            echo "::error::Timed out after ${TIMEOUT_SECONDS}s waiting for signed receipts. The missing scenario IDs are listed above."
+          fi
+          exit "$STATUS"

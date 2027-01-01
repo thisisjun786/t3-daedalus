@@ -1,17 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { formatBrief } from './brief.mjs';
 import {
   COMMIT_RE,
   checkLoadedDesignMap,
-  findGitRoot,
   probeGitRepo,
   resolveCommits,
   runGit,
   shallowHint,
 } from './check.mjs';
+import { expandHome, resolveOutsideGit } from './private-path.mjs';
+import { checkCoverage } from './qa-proof.mjs';
+import { QA_CONFIG_PATH, QA_FEATURES_DIR, loadQa, qaScenarios } from './qa.mjs';
 import {
   DESIGN_MAP_DIR,
   DesignMapError,
@@ -56,36 +58,8 @@ function fail(message, code, extra = {}) {
 // Ledger location: thread links and PR state are private, so they never live in a repository.
 // ---------------------------------------------------------------------------
 
-export function expandHome(path) {
-  return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path;
-}
-
 export function defaultLedgerPath(projectId) {
   return join(homedir(), '.local/share/t3-workflow/goals', `${projectId}.json`);
-}
-
-function realpathOfNearest(path) {
-  if (existsSync(path)) return realpathSync(path);
-  const parent = dirname(path);
-  return parent === path ? path : join(realpathOfNearest(parent), basename(path));
-}
-
-/** A bare repository has no `.git` entry, so recognize its own layout. */
-function insideBareRepo(start) {
-  for (let dir = start; ; dir = dirname(dir)) {
-    if (['HEAD', 'objects', 'refs'].every((name) => existsSync(join(dir, name)))) return true;
-    if (dirname(dir) === dir) return false;
-  }
-}
-
-/** Resolve a path for private state, refusing any location inside a git repository. */
-export function resolveOutsideGit(rawPath, label, code) {
-  const path = resolve(expandHome(rawPath));
-  // Check both spellings: a symlink may lead into a repository, or sit inside one.
-  for (const candidate of [path, realpathOfNearest(path)]) {
-    if (findGitRoot(dirname(candidate)) || insideBareRepo(dirname(candidate))) fail(`${label} must live outside any git working tree: ${path}`, code);
-  }
-  return path;
 }
 
 export function resolveLedgerPath(ledger, projectId) {
@@ -369,7 +343,24 @@ function resolveFinalRef(root) {
   return 'HEAD';
 }
 
-function finalErrors(ledger, map, root) {
+/** An adopted QA contract must be proven at the final commit: every offline scenario plus the capped release journeys. */
+function qaFinalErrors(root, targetRef, { gh, runGh }, warnings) {
+  if (!existsSync(join(root, QA_CONFIG_PATH))) return [];
+  let res;
+  try {
+    res = checkCoverage(root, { target: targetRef, scope: 'release', gh, runGh });
+  } catch (err) {
+    return [`final: cannot check QA receipts: ${err.message}`];
+  }
+  warnings.push(...res.warnings);
+  return [
+    ...res.missing.map((s) => `final: QA scenario "${s.id}" [${s.lane}] ${s.reason}`),
+    ...res.verdicts.filter((v) => v.state !== 'PASS')
+      .map((v) => `final: QA scenario "${v.id}" [${v.lane}] is ${v.state} at ${v.sha.slice(0, 12)}, not PASS`),
+  ];
+}
+
+function finalErrors(ledger, map, root, lookup, warnings) {
   const errors = [];
   const items = new Map(map.items.map((i) => [i.id, i]));
   const hint = shallowHint(root);
@@ -400,6 +391,7 @@ function finalErrors(ledger, map, root) {
       errors.push(`final: proof ${sha} of gate "${id}" is not in the history of ${targetRef}${hint}`);
     }
   }
+  errors.push(...qaFinalErrors(root, targetRef, lookup, warnings));
   return errors;
 }
 
@@ -540,7 +532,9 @@ function openGoal(dir, { ledger: ledgerPath, final = false, gh = false, runGh = 
   }
 
   errors.push(...validateLedger(ledger, map, baseMap));
-  if (final && repo === 'repo' && !shapeErrors(ledger).length) errors.push(...finalErrors(ledger, map, root));
+  if (final && repo === 'repo' && !shapeErrors(ledger).length) {
+    errors.push(...finalErrors(ledger, map, root, { gh, runGh }, warnings));
+  }
   const readMerge = mergeReader({ map, root }, { gh, runGh });
   let mergedCount = 0;
   if (!errors.length) {
@@ -727,6 +721,25 @@ function adrPointers(root, adrs) {
   });
 }
 
+/** The scenarios already linked to the track's cards. Empty when the repository has not opted in to QA. */
+function qaLines(root, track, ids) {
+  if (!ids.size || !existsSync(join(root, QA_CONFIG_PATH))) return [];
+  const linked = qaScenarios(loadQa(root)).filter(({ scenario }) => scenario.cards.some((id) => ids.has(id)));
+  return [
+    '## QA scenarios',
+    '',
+    ...linked.map(({ feature, scenario: s }) =>
+      `- \`${s.id}\` (${s.tier}, lane \`${s.lane}\`${s.core ? ', core' : ''}${s.gap ? ', open gap' : ''}) in \`${QA_FEATURES_DIR}/${feature}.json\``),
+    ...(linked.length ? [] : ['- No scenario links these cards yet.']),
+    ...(track.door === 'fg' ? [
+      '',
+      'Co-ship rule: a change to user-facing behavior of these cards lands in the same PR as the offline scenario that proves it through the shipped entry point.',
+      'Before the PR, run `daedalus qa due --base <ref>` and `daedalus qa run --base <ref>` on the final commit.',
+    ] : []),
+    '',
+  ];
+}
+
 export function renderGoalBrief(trackId, { root: dir = process.cwd(), ledger: ledgerPath, blocklist } = {}) {
   const { root, map, decisions, evidence, ledger } = openGoal(dir, { ledger: ledgerPath });
   const track = ledger.tracks.find((t) => t.id === trackId);
@@ -758,6 +771,7 @@ export function renderGoalBrief(trackId, { root: dir = process.cwd(), ledger: le
     '',
     ...(gates.length ? gates.map((g) => `- [ ] **${g.id}:** ${g.text}`) : ['- none']),
     '',
+    ...qaLines(root, track, ids),
     '## Sources of truth',
     '',
     `Read these from the current checkout. Where this brief and the files differ, the files win.`,

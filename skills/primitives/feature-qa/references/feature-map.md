@@ -67,6 +67,26 @@ Grow the map in this order:
 3. Fill in the remaining primary features.
 4. Extend with each feature PR after that.
 
+## Write a Lane Runner
+
+A lane's `runner` is an argument array that `daedalus qa run` starts without a shell, or `"prompt"` to ask a person on a terminal. A command runner reads one JSON request on stdin and prints one JSON object per line on stdout, one per scenario:
+
+```text
+stdin   {"protocol":1,"sha":"...","lane":"ci","scenarios":[{"id","title","cards","entry","tier","input","expect","requires_engines"}]}
+stdout  {"id":"export-report.pdf","outcome":"pass","exit":0,"observed":"wrote report.pdf","engines_observed":["pdf-renderer"]}
+```
+
+- `outcome` is `pass`, `fail`, or `blocked`. The CLI decides the verdict, never the runner.
+- Send logs to stderr. Any other stdout line, a duplicate or unknown ID, a timeout (`timeout_s`, 600 seconds by default), or a non-zero exit fails every scenario in that run.
+- Put the observed error text in `observed`, because a `gap` is matched against it.
+- List only engines that the run saw working. A pass without every `requires_engines` entry is a `FAIL`.
+
+## Sign Receipts
+
+- Create a key with `daedalus qa init --signer <id>`, then commit the printed entry to `signers` on the default branch. A pull request cannot authorize its own signer or a new signed lane, so land those first.
+- The printed entry covers `signed` lanes. Checkpoints and releases need a receipt for every lane, so add the `ci` lanes to the signer that runs them.
+- A receipt holds scenario IDs, states, and declared engine names. It never holds output.
+
 ## What Counts as Entry Proof
 
 - Launch the built or installed product from an empty, disposable state. Ready means usable, not just a process that answers.
@@ -111,7 +131,7 @@ A `gap` records a known missing product path. It is a debt with an owner, not a 
 | Fail, signature differs | `FAIL` | `FAIL` |
 | Blocked | `BLOCKED`, fails | `BLOCKED`, fails |
 
-These changes need a new `changed` decision in the same PR that names the card or scenario: removing or renaming a scenario, shrinking its `cards` or `requires_engines`, lowering its `tier` or `core`, turning a `PASS` into a `GAP`, and adding `qa_exempt`. `grandfathered` lists cards that were already verified when QA was adopted. It can only shrink.
+These changes need a new `changed` decision in the same PR that names the card or scenario: removing or renaming a scenario, shrinking its `cards` or `requires_engines`, lowering its `tier` or `core`, moving it from `signed` to `ci` proof, turning a `PASS` into a `GAP`, and adding `qa_exempt`. `grandfathered` lists cards that were already verified when QA was adopted. It can only shrink.
 
 ## Release Checklist: Live and Manual
 
@@ -124,6 +144,6 @@ Run this once per milestone or release candidate, not per PR.
 - [ ] A person judged each `manual` scenario on the real build, with its `expect` text in view. An agent never answers the prompt for them.
 - [ ] Visual journeys have captures of the key states and viewports, and someone looked at them.
 - [ ] Every verdict names the release commit. A later change that affects a scenario makes its result stale.
-- [ ] Every open `gap` is listed with its owner, and no card that should be `verified` depends on one.
+- [ ] Every open `gap` is closed. `daedalus goal check --final` accepts only `PASS`, so an unfinished feature leaves the map through a recorded `changed` decision, not through a gap.
 
 Only after that, run `daedalus goal check --final`.

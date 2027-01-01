@@ -99,19 +99,19 @@ An opt-in layer for repositories that want each user-facing card proven through 
 - **Checkpoints:** the full offline suite runs.
 - **Releases:** a capped set of `live` and `manual` core journeys runs too.
 
-The commands arrive in stages for v0.4.0. Run `daedalus --help` to see what your version has.
-
 | Command | Job |
 | :--- | :--- |
 | `daedalus qa init` | Adopt QA in a repository, or create a signing key outside git |
 | `daedalus qa due` | List the scenarios a change affects, and any weakened QA contract |
 | `daedalus qa matrix` | Print the feature-to-scenario table |
-| `daedalus qa run` | Run scenarios and classify them as `PASS`, `FAIL`, `BLOCKED`, `GAP`, or `CLOSED` |
-| `daedalus qa verify` | Check signed receipts for a commit |
+| `daedalus qa run` | Run scenarios and classify them as `PASS`, `FAIL`, `BLOCKED`, `GAP`, or `CLOSED`, with an optional signed receipt |
+| `daedalus qa verify` | Check signed receipts for a commit against the signers its base commit trusts |
+
+In CI, call `reusable-qa-gate.yml` twice: `mode: offline` from a `pull_request` workflow runs the affected scenarios of a CI lane, and `mode: proof` from a `pull_request_target` workflow verifies signed receipts without ever checking out the pull request.
 
 ## Reusable CI Kit
 
-All 6 hardened reusable GitHub Actions workflows live under `.github/workflows/` (`reusable-lint-workflows.yml`, `reusable-design-map.yml`, `reusable-verify-card.yml`, `reusable-review-gate.yml`, `reusable-scope-canary.yml`, `reusable-auto-revert.yml`) and are pinned to 40-char commit SHAs with `permissions: {}` and `persist-credentials: false`.
+All 7 hardened reusable GitHub Actions workflows live under `.github/workflows/` (`reusable-lint-workflows.yml`, `reusable-design-map.yml`, `reusable-verify-card.yml`, `reusable-review-gate.yml`, `reusable-scope-canary.yml`, `reusable-auto-revert.yml`, `reusable-qa-gate.yml`) and are pinned to 40-char commit SHAs with `permissions: {}` and `persist-credentials: false`.
 
 ## Always-On Global Rules per Runtime
 

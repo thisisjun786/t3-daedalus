@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import {
   EXCLUSION_NOTE, contractEdits, evaluateAudit, formatPacket, nextAudit, openAudit, packetAudit, recordAudit,
 } from '../src/audit.mjs';
+import { createSigner } from '../src/qa-cli.mjs';
+import { runQa } from '../src/qa-run.mjs';
 import { DEFAULT_POLICY } from '../src/schema.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/daedalus.mjs', import.meta.url));
@@ -813,5 +815,63 @@ describe('goal audit CLI', () => {
       assert.equal(res.status, 1);
       assert.match(res.stderr, pattern);
     }
+  });
+});
+
+describe('QA integration', () => {
+  const qaScenario = (id, overrides = {}) => ({
+    id, title: 'Order survives', cards: ['core/a'], entry: 'cli', tier: 'offline', lane: 'mac', core: false, input: {}, expect: 'exit 0', ...overrides,
+  });
+
+  /** QA adopted at the ledger base, then a head commit whose contract differs. */
+  async function adopted(fn) {
+    const saved = process.env.HOME;
+    const fx = fixture();
+    process.env.HOME = fx.home;
+    try {
+      const dir = join(fx.root, '.design-map/qa');
+      const runner = `const r=JSON.parse(require('fs').readFileSync(0,'utf8'));for(const s of r.scenarios)console.log(JSON.stringify({id:s.id,outcome:s.id==='steps.bad'?'fail':'pass'}))`;
+      const config = { version: 1, lanes: { mac: { proof: 'signed', runner: [process.execPath, '-e', runner] } }, signers: [], grandfathered: [] };
+      const save = (scenarios) => writeJson(join(dir, 'features/steps.json'), { name: 'Steps', reach: ['demo'], scenarios });
+      writeJson(join(dir, 'config.json'), config);
+      save([qaScenario('steps.main'), qaScenario('steps.old'), qaScenario('steps.same')]);
+      const { path: key, signer } = createSigner(fx.root, 'host');
+      writeJson(join(dir, 'config.json'), { ...config, signers: [signer] });
+      fx.base = fx.commit();
+      fx.lock(['core/a', 'core/b']);
+      save([qaScenario('steps.main', { expect: 'exit 0 or 1' }), qaScenario('steps.same'), qaScenario('steps.bad'), qaScenario('steps.live', { tier: 'live' })]);
+      fx.commit();
+      await fn(fx, () => runQa(fx.root, { scope: 'full', sign: 'host', key }));
+    } finally {
+      process.env.HOME = saved;
+    }
+  }
+
+  it('needs full-suite receipts at the pinned commit, and surfaces scenario edits since base', () => adopted(async (fx, run) => {
+    throwsCode(() => fx.open(), 'QA_RECEIPTS_MISSING', /steps\.main[\s\S]*steps\.same[\s\S]*steps\.bad/);
+    assert.equal(existsSync(fx.out), false);
+    await run();
+    const { state, warnings } = fx.open();
+    assert.ok(warnings.includes('QA scenario steps.bad is FAIL at the pinned commit'));
+    const edits = Object.fromEntries(state.contract_edits.map((e) => [e.id, [e.change, e.may_weaken]]));
+    assert.deepEqual(edits, {
+      'qa:steps.main': ['edited', true], 'qa:steps.old': ['removed', true], 'qa:steps.bad': ['added', false], 'qa:steps.live': ['added', false],
+    });
+    const brief = nextAudit({ file: fx.out }).seats.find((s) => s.lens === 'L4').brief;
+    assert.match(brief, /`qa:steps\.main` edited \(dropped or reworded a promise\)/);
+
+    writeFileSync(join(fx.root, 'NOTES.md'), 'docs\n');
+    fx.commit();
+    throwsCode(() => fx.open({ out: join(fx.home, 'next.json') }), 'QA_RECEIPTS_MISSING');
+  }));
+
+  it('treats a weakened scenario like any other contract edit when the loop is replayed', () => {
+    const state = stateOf({ contract_edits: [{ id: 'qa:steps.main', change: 'edited', may_weaken: true, fields: {} }] });
+    for (const seat of ['O-L1', 'A-L2', 'A-L3', 'O-L4']) {
+      state.passes.push(pass(state, 1, seat, seat === 'O-L1' ? [raw('Simpler', { ref: 'qa:steps.main' })] : []));
+    }
+    evaluateAudit(state);
+    state.adjudications.push(adjudication(state, 1, [withDeparture({ requirement: undefined })]));
+    throwsCode(() => evaluateAudit(state), 'DEPARTURE_REJECTED', /touches qa:steps\.main/);
   });
 });

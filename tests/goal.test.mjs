@@ -13,6 +13,8 @@ import { DEFAULT_POLICY, PRIVATE_RE } from '../src/schema.mjs';
 import {
   checkGoal, findCycle, findPrivateLeaks, initGoal, nextTracks, renderGoalBrief, validateLedger, writesOverlap,
 } from '../src/goal.mjs';
+import { createSigner } from '../src/qa-cli.mjs';
+import { runQa } from '../src/qa-run.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/daedalus.mjs', import.meta.url));
 const SHIM = fileURLToPath(new URL('../bin/design-map.mjs', import.meta.url));
@@ -649,5 +651,98 @@ describe('goal CLI', () => {
     const res = run(['goal', 'init', '--milestone', 'm1', '--dir', tempDir()]);
     assert.equal(res.status, 1);
     assert.match(res.stderr, /No \.design-map\/ directory/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// QA contract
+// ---------------------------------------------------------------------------
+
+const QA = '.design-map/qa';
+const qaScenario = (id, cards, overrides = {}) => ({
+  id, title: `Title ${id}`, cards, entry: 'cli', tier: 'offline', lane: 'mac', core: false, input: {}, expect: 'exit 0', ...overrides,
+});
+/** Adopt QA with one signer, whose key and receipts live under a temporary home. Returns a signed run. */
+function adoptQa(fx, scenarios) {
+  const home = process.env.HOME;
+  process.env.HOME = tempDir();
+  after(() => { process.env.HOME = home; });
+  const runner = `const r=JSON.parse(require('fs').readFileSync(0,'utf8'));for(const s of r.scenarios)console.log(JSON.stringify({id:s.id,outcome:process.env.QA_OUTCOME??'pass'}))`;
+  const config = {
+    version: 1, lanes: { mac: { proof: 'signed', runner: [process.execPath, '-e', runner] } }, signers: [], release_cap: 3, grandfathered: [],
+  };
+  const save = (list) => writeJson(join(fx.root, QA, 'features/steps.json'), { name: 'Steps', reach: ['demo'], scenarios: list });
+  writeJson(join(fx.root, QA, 'config.json'), config);
+  save(scenarios);
+  const { path: key, signer } = createSigner(fx.root, 'host');
+  writeJson(join(fx.root, QA, 'config.json'), { ...config, signers: [signer] });
+  return { save, run: (options) => runQa(fx.root, { scope: 'full', sign: 'host', key, ...options }) };
+}
+
+describe('QA integration', () => {
+  /** One finished card with an offline, a live core and a live non-core scenario, and a ledger that is otherwise final. */
+  function finished() {
+    const fx = fixture([card('core/a', { live_paths: ['src/a'] }), card('core/b', { milestone: 'm2', live_paths: ['src/b'] })]);
+    for (const name of ['a', 'b']) {
+      mkdirSync(join(fx.root, 'src', name));
+      writeFileSync(join(fx.root, 'src', name, 'index.mjs'), 'export const v = 1;\n');
+    }
+    const qa = adoptQa(fx, [
+      qaScenario('steps.main', ['core/a']), qaScenario('other.main', ['core/b']),
+      qaScenario('steps.live', ['core/a'], { tier: 'live', core: true }), qaScenario('steps.extra', ['core/a'], { tier: 'live' }),
+    ]);
+    fx.setMap([card('core/a', { live_paths: ['src/a'], ...verified(fx.base) }), card('core/b', { milestone: 'm2', live_paths: ['src/b'] })]);
+    fx.commit('adopt qa');
+    fx.save(ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1', { merged: true })], [{ id: 'G1', text: 'Works', tracks: ['T1'], proof: 'seen' }]));
+    return { ...fx, ...qa, issues: (options) => issuesOf(() => checkGoal(fx.root, { ledger: fx.ledger, final: true, ...options })) };
+  }
+
+  it('needs release receipts for --final only, and carries them over unrelated commits', async () => {
+    const fx = finished();
+    checkGoal(fx.root, { ledger: fx.ledger });
+    assert.match(fx.issues(), /"steps\.main" \[mac\] has no valid receipt[\s\S]*"other\.main"[\s\S]*"steps\.live"/);
+    await fx.run();
+    assert.match(fx.issues(), /^final: QA scenario "steps\.live" \[mac\] has no valid receipt \(live\)$/);
+    await fx.run({ scope: 'release', authorizeLive: true });
+    assert.equal(fx.issues(), '');
+    writeFileSync(join(fx.root, 'NOTES.md'), 'docs\n');
+    fx.commit();
+    assert.equal(fx.issues(), '');
+    writeFileSync(join(fx.root, 'src/a/index.mjs'), 'export const a = 2;\n');
+    fx.commit();
+    const stale = fx.issues();
+    assert.match(stale, /"steps\.main" \[mac\] has only a stale receipt .*touched:core\/a/);
+    assert.match(stale, /"steps\.live"/);
+    assert.doesNotMatch(stale, /other\.main/);
+  });
+
+  it('accepts nothing but PASS, and reads commit comments only with gh', async () => {
+    const fx = finished();
+    process.env.QA_OUTCOME = 'blocked';
+    try {
+      await fx.run({ scope: 'release', authorizeLive: true });
+    } finally {
+      delete process.env.QA_OUTCOME;
+    }
+    assert.match(fx.issues(), /"steps\.main" \[mac\] is BLOCKED at [0-9a-f]{12}, not PASS/);
+    const calls = [];
+    fx.issues({ gh: true, runGh: (args) => { calls.push(args.at(-1)); return '[]'; } });
+    assert.ok(calls.some((c) => /^repos\/org\/demo\/comments\?/.test(c)));
+  });
+
+  it('lists linked scenarios and the co-ship rule in a brief, and nothing without a contract', () => {
+    const plain = fixture([card('core/a')]);
+    plain.save(ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]));
+    assert.doesNotMatch(renderGoalBrief('T1', { root: plain.root, ledger: plain.ledger }), /QA scenarios/);
+
+    const fx = fixture([card('core/a'), card('core/b')]);
+    const qa = adoptQa(fx, [qaScenario('steps.main', ['core/a'], { core: true }), qaScenario('other.main', ['core/b'])]);
+    fx.save(ledgerOf([{ id: 'core/a', do: ['T1', 'R1'] }, { id: 'core/b', do: ['T1'] }], [track('T1'), track('R1', { door: 'fc' })]));
+    const brief = (id) => renderGoalBrief(id, { root: fx.root, ledger: fx.ledger });
+    assert.match(brief('R1'), /`steps\.main` \(offline, lane `mac`, core\) in `\.design-map\/qa\/features\/steps\.json`/);
+    assert.doesNotMatch(brief('R1'), /other\.main|Co-ship rule/);
+    assert.match(brief('T1'), /other\.main[\s\S]*Co-ship rule/);
+    qa.save([qaScenario('other.main', ['core/b'])]);
+    assert.match(brief('R1'), /No scenario links these cards yet/);
   });
 });

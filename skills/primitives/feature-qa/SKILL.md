@@ -24,7 +24,7 @@ Read [references/feature-map.md](./references/feature-map.md) before writing a f
 5. **Run the smallest sufficient scope**, on the final commit. Any later commit makes signed receipts stale for a PR, so rerun and sign again.
    - PR: `daedalus qa due --base <ref>`, then `daedalus qa run --base <ref>` for affected offline scenarios, core smoke, and prior failures. This costs no model calls. Lanes with `ci` proof run in CI. For each due lane with `signed` proof (a real OS or hardware), push the commit, then run `daedalus qa run --lane <lane> --base <ref> --sign <signer> --publish` on that host. CI verifies the Ed25519 receipt for the exact head commit against the signers in the base commit. Check it with `daedalus qa verify --base <sha> --head <sha>`.
    - Checkpoint: `daedalus qa run --scope full --sign <signer>` for every offline scenario. The drift audit reads these local receipts.
-   - Milestone or release exit, before `daedalus goal check --final`: `daedalus qa run --scope release --sign <signer>`, which adds the capped `core` journeys in the `live` and `manual` tiers. Get the real-model budget approved before the first `live` call.
+   - Milestone or release exit, before `daedalus goal check --final`: `daedalus qa run --scope release --sign <signer>`, which adds the capped `core` journeys in the `live` and `manual` tiers. Get the real-model budget approved first, then pass `--authorize-live`. Without it the run refuses to start.
    - When lanes live on different hosts, run each with `--lane <lane>` on its own host. With no authorized signer on a host, report those receipts as missing instead of claiming the scope passed.
 6. **Triage by verdict.**
    - `FAIL`: fix the product, or fix the scenario only when it contradicts the recorded contract.
@@ -43,7 +43,7 @@ Read [references/feature-map.md](./references/feature-map.md) before writing a f
 - `live` and `manual` results never replace the offline scenario a `verified` card needs, and never run on routine PRs.
 - Sign only from a clean tree, with a key already authorized for that lane. Never publish a receipt under a read-only caller, and never run unreviewed fork code on a signing host.
 - Keep keys, receipts, and raw evidence outside git.
-- When the installed CLI lacks a `daedalus qa` subcommand or reports it as not implemented, do any map and authoring work the caller allows, drive the entry point directly, and report the CLI verdict as unverified. Never invent a receipt.
+- When an older installed CLI lacks a `daedalus qa` subcommand, do any map and authoring work the caller allows, drive the entry point directly, and report the CLI verdict as unverified. Never invent a receipt.
 
 ## Verification
 

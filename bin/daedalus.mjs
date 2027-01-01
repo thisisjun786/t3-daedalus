@@ -95,8 +95,11 @@ Commands:
            Select the offline scenarios a change makes due. Fails on unreadable git state or a contract regression.
            matrix [--out <file>] [--dir <repo>]
            Generate the Markdown feature-to-scenario matrix.
-           run | verify
-           Not yet implemented.
+           run --base <ref> | --scope full|release [--lane <id>] [--sign <signer> [--publish]] [--authorize-live] [--out <file>]
+           Run scenarios and classify them as PASS, FAIL, BLOCKED, GAP or CLOSED, with an optional signed receipt.
+           verify --base <sha> [--head <sha>] [--lane <id>] [--receipts <dir>] [--gh] [--repo <owner/name>] [--json]
+           Check signed receipts against the signers in the base commit. Exits 2 while a receipt is missing.
+           Run \`daedalus qa --help\` for every option.
 
 Global Options:
   -h, --help      Show this help message
