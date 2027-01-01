@@ -13,10 +13,11 @@ import {
   milestoneLabel,
   writeFileAtomic,
 } from './schema.mjs';
+import { loadQa, summarizeQa } from './qa.mjs';
 
 const UI_TEMPLATE_PATH = fileURLToPath(new URL('./ui.html', import.meta.url));
 
-function escapeMdCell(value) {
+export function escapeMdCell(value) {
   return String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 }
 
@@ -30,6 +31,7 @@ export function buildBundle(loaded) {
   const { map, decisions, evidence } = loaded;
   const decisionsEntries = decisions.entries ?? [];
   const milestones = milestonesFor(map);
+  const qa = summarizeQa(loaded.qa === undefined ? loadQa(loaded.root) : loaded.qa);
 
   const items = map.items.map((item) => {
     const evidenceDetails = item.evidence
@@ -51,6 +53,7 @@ export function buildBundle(loaded) {
     ...(milestones.length && { milestones }),
     items,
     decisions: decisionsEntries,
+    ...(qa && { qa }),
   };
 }
 

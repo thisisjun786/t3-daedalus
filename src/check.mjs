@@ -24,6 +24,7 @@ import {
   MAP_VERSION,
   POLICY_CEILING,
   PRIVATE_RE,
+  QA_EXEMPTIONS,
   STATUSES,
   TIERS,
   WORKSPACES,
@@ -32,6 +33,7 @@ import {
   parseCargoWorkspaceMembers,
 } from './schema.mjs';
 import { renderDesignMapDoc } from './build.mjs';
+import { loadQa, qaScenarios, validateQa } from './qa.mjs';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const COMMIT_RE = /^(?:[0-9a-f]{7,40}|[0-9a-f]{64})$/;
@@ -135,11 +137,11 @@ function checkProofCommits(root, proofs, errors) {
   }
 }
 
-function isPlainObject(v) {
+export function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function checkAllowedKeys(obj, allowed, label, errors) {
+export function checkAllowedKeys(obj, allowed, label, errors) {
   for (const key of Object.keys(obj)) {
     if (!allowed.has(key)) {
       errors.push(`${label}: unknown key "${key}"`);
@@ -147,7 +149,7 @@ function checkAllowedKeys(obj, allowed, label, errors) {
   }
 }
 
-function checkText(value, max, label, errors, { allowEmpty = false } = {}) {
+export function checkText(value, max, label, errors, { allowEmpty = false } = {}) {
   if (typeof value !== 'string') {
     errors.push(`${label}: must be a string`);
     return;
@@ -238,6 +240,8 @@ export function checkLoadedDesignMap(
   { checkDoc = false, docPath = 'docs/DESIGN-MAP.md', verifyGitCommits = true } = {},
 ) {
   const { root, map, decisions, evidence } = loaded;
+  // A draft passes null: its cards may be renamed ahead of the committed scenarios.
+  const qa = loaded.qa === undefined ? loadQa(root) : loaded.qa;
   const errors = [];
   const proofs = [];
 
@@ -420,6 +424,14 @@ export function checkLoadedDesignMap(
       }
       if (item.dialogue !== undefined && !DIALOGUES.includes(item.dialogue)) {
         errors.push(`${label}.dialogue: must be one of ${DIALOGUES.join(', ')}`);
+      }
+
+      if (item.qa_exempt !== undefined) {
+        if (!QA_EXEMPTIONS.includes(item.qa_exempt)) {
+          errors.push(`${label}.qa_exempt: must be one of ${QA_EXEMPTIONS.join(', ')}`);
+        } else if (item.qa_exempt === 'process-only' && item.kind !== 'pillar') {
+          errors.push(`${label}.qa_exempt: "process-only" is valid only on pillar items`);
+        }
       }
 
       const eng = engineMap.get(item.engine);
@@ -653,6 +665,8 @@ export function checkLoadedDesignMap(
     }
   }
 
+  errors.push(...validateQa(qa, map));
+
   // Real repo drift: Cargo workspace member coverage
   let workspaceMembers = [];
   if (workspace === 'cargo') {
@@ -709,5 +723,6 @@ export function checkLoadedDesignMap(
     workspaceMembers: workspaceMembers.length,
     docChecked: checkDoc,
     proofCommits,
+    ...(qa && { qaFeatures: qa.features.length, qaScenarios: qaScenarios(qa).length }),
   };
 }

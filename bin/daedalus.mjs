@@ -27,6 +27,7 @@ import {
   nextTracks,
   renderGoalBrief,
 } from '../src/goal.mjs';
+import { runQaCommand } from '../src/qa-cli.mjs';
 
 const PKG_PATH = fileURLToPath(new URL('../package.json', import.meta.url));
 const PKG = JSON.parse(readFileSync(PKG_PATH, 'utf8'));
@@ -87,6 +88,15 @@ Commands:
            Render the Drift Packet. --public fails if private text would leak.
            Audit state lives outside git (default ~/.local/share/t3-workflow/audits/<project-id>/<loop-id>.json).
            Without --file, next, record and packet use the most recently opened loop.
+
+  qa       init [--dir <repo>] [--signer <id>]
+           Seed the opt-in QA contract in .design-map/qa/, or create an Ed25519 signing key outside git.
+           due --base <ref> [--head <ref>] [--prior <file>] [--json] [--dir <repo>]
+           Select the offline scenarios a change makes due. Fails on unreadable git state or a contract regression.
+           matrix [--out <file>] [--dir <repo>]
+           Generate the Markdown feature-to-scenario matrix.
+           run | verify
+           Not yet implemented.
 
 Global Options:
   -h, --help      Show this help message
@@ -262,6 +272,11 @@ function runGoalCommand([sub, ...args], flags, dir) {
 }
 
 async function main() {
+  // qa parses its own options, so a mistyped flag fails instead of being ignored.
+  if (process.argv[2] === 'qa') {
+    process.exitCode = await runQaCommand(process.argv.slice(3));
+    return;
+  }
   const { positional, flags } = parseArgs(process.argv.slice(2));
   const cmd = positional[0];
 
@@ -306,6 +321,7 @@ async function main() {
       ];
       if (summary.workspaceMembers > 0) parts.push(`cargo crates ${summary.workspaceMembers}`);
       if (summary.proofCommits > 0) parts.push(`proof commits ${summary.proofCommits}`);
+      if (summary.qaFeatures !== undefined) parts.push(`qa features ${summary.qaFeatures}`, `qa scenarios ${summary.qaScenarios}`);
       if (summary.docChecked) parts.push('doc synced');
       console.log(parts.join(' · '));
       return;
@@ -423,6 +439,8 @@ async function main() {
       runGoalCommand(positional.slice(1), flags, dir);
       return;
     }
+    case 'qa':
+      throw new Error('Put options after the subcommand: daedalus qa <command> [options]');
     case 'serve': {
       const host = flags.host ?? process.env.HOST ?? '127.0.0.1';
       const rawPort = flags.port ?? process.env.PORT ?? '8796';
