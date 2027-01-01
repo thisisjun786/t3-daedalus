@@ -1,6 +1,6 @@
 # Feature Map, Entry Proof, Gaps & Release Checklist
 
-The feature map is the maintained list of what users can do and how to prove it. It lives in `.design-map/qa/features/`, one file per feature, so parallel PRs rarely collide. `daedalus check` validates it, and `daedalus qa matrix` prints a readable table. Never commit the generated matrix.
+The feature map is the maintained list of what users can do and how to prove it. It lives in `.design-map/qa/features/`, one file per feature, so parallel PRs rarely collide. On a CLI that lists `daedalus qa` in `--help`, `daedalus check` validates it. An older CLI ignores these files, so its pass says nothing about them. `daedalus qa matrix` prints a readable table. Never commit the generated matrix.
 
 ## Write a Feature File
 

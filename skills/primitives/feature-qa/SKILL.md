@@ -49,7 +49,7 @@ Read [references/feature-map.md](./references/feature-map.md) before writing a f
 
 Before replying, confirm:
 
-1. `daedalus check` exited `0` after any map edit, or its errors are reported.
+1. `daedalus check` exited `0` after any map edit, or its errors are reported. This proves the feature files only when the installed CLI lists `daedalus qa` in `--help`. On an older CLI, compare them by hand with the reference and report the schema as unverified.
 2. Every claimed `PASS` came from a real entry point at the named commit, and every new scenario was seen failing first.
 3. Every non-`PASS` verdict, open gap, and skipped tier is listed with its reason.
 4. Under a read-only caller, `git status` is unchanged.
