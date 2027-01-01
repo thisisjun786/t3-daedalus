@@ -36,6 +36,9 @@ export const STATUS_LABEL = {
   verified: '검증됨',
 };
 
+/** Why a card needs no QA scenario. process-only is reserved for pillars. */
+export const QA_EXEMPTIONS = ['library-only', 'process-only'];
+
 export const DIALOGUES = ['needed', 'aligned'];
 export const DIALOGUE_LABEL = {
   needed: '대담 필요',
@@ -141,6 +144,7 @@ export const ALLOWED_ITEM_KEYS = new Set([
   'done_when',
   'issues',
   'proof',
+  'qa_exempt',
 ]);
 export const ALLOWED_PROOF_KEYS = new Set(['commit', 'checked_at', 'evidence']);
 export const ALLOWED_DECISION_LINE_KEYS = new Set(['name', 'line']);

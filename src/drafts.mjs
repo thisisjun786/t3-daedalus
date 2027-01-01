@@ -82,7 +82,8 @@ export function saveDraft(dataDir, project, body) {
   if (main.map.milestones && map.milestones === undefined) {
     throw new DesignMapError('This project requires milestones. Update the draft from the current map.');
   }
-  checkLoadedDesignMap({ ...main, map, decisions });
+  // Scenarios live in the repository, so a draft that renames a card must not be rejected over them.
+  checkLoadedDesignMap({ ...main, map, decisions, qa: null });
   if (confirmed(main, body)) {
     clearDraft(dataDir, project);
     return null;

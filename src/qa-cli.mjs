@@ -1,0 +1,230 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { checkLoadedDesignMap, probeGitRepo, runGit } from './check.mjs';
+import { resolveOutsideGit } from './goal.mjs';
+import {
+  DEFAULT_RELEASE_CAP,
+  QA_CONFIG_PATH,
+  QA_FEATURES_DIR,
+  QA_SLUG_RE,
+  QA_VERSION,
+  computeDue,
+  formatDue,
+  loadQa,
+  parsePrior,
+  renderQaMatrix,
+  validateQa,
+} from './qa.mjs';
+import { DesignMapError, loadDesignMap, readJsonFile, writeFileAtomic } from './schema.mjs';
+
+const USAGE = `Usage: daedalus qa <command> [options]
+
+  init    [--dir <repo>] [--signer <id>]
+          Seed .design-map/qa/ and grandfather the currently verified cards.
+          --signer creates an Ed25519 key outside git and prints its public half.
+  due     --base <ref> [--head <ref>] [--prior <file>] [--json] [--strict] [--dir <repo>]
+          Select the offline scenarios a change makes due. Exits 1 on a contract regression (always strict).
+  matrix  [--out <file>] [--dir <repo>]
+          Print or write the Markdown feature-to-scenario matrix.
+  run, verify
+          Not yet implemented.`;
+
+const GLOBAL_PATH_CANDIDATES = [
+  'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock',
+  'Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'go.mod', 'go.sum',
+];
+
+const FEATURES_README = `# QA features
+
+One JSON file per user-facing feature, named \`<feature-id>.json\`. Scenario IDs are unique across all files.
+
+\`\`\`json
+{
+  "name": "Sign in",
+  "reach": ["app login"],
+  "scenarios": [
+    {
+      "id": "sign-in.happy-path",
+      "title": "A valid account reaches the dashboard",
+      "cards": ["engine/card-id"],
+      "entry": "cli",
+      "tier": "offline",
+      "lane": "offline",
+      "core": true,
+      "input": { "args": ["login"] },
+      "expect": "exit 0 and a greeting"
+    }
+  ]
+}
+\`\`\`
+
+A verified card needs at least one \`offline\` scenario and no open \`gap\`.
+`;
+
+function help() {
+  console.log(USAGE);
+  return 0;
+}
+
+function parse(args, options, command) {
+  let values;
+  try {
+    ({ values } = parseArgs({ args, options: { ...options, dir: { type: 'string' }, help: { type: 'boolean', short: 'h' } }, strict: true }));
+  } catch (err) {
+    throw new DesignMapError(`qa ${command}: ${err.message}`, { code: 'USAGE' });
+  }
+  for (const [key, value] of Object.entries(values)) {
+    if (value === '') throw new DesignMapError(`Option --${key} requires a value`, { code: 'USAGE' });
+  }
+  return { ...values, dir: resolve(values.dir ?? process.cwd()) };
+}
+
+/** The declared contract, or null. Throws when it is invalid. */
+function loadValidQa(root, map) {
+  const qa = loadQa(root);
+  const errors = validateQa(qa, map);
+  if (errors.length) {
+    throw new DesignMapError(`QA contract is invalid:\n${errors.map((e) => `  - ${e}`).join('\n')}`, { code: 'VALIDATION_FAILED', issues: errors });
+  }
+  return qa;
+}
+
+/** Load a map that is valid apart from its QA contract. */
+function loadValidMap(dir) {
+  const loaded = loadDesignMap(dir);
+  checkLoadedDesignMap({ ...loaded, qa: null }, { verifyGitCommits: false });
+  return loaded;
+}
+
+export function initQa(dir) {
+  const { root, map } = loadValidMap(dir);
+  const created = [];
+  const skipped = [];
+  const seed = (path, content) => {
+    if (existsSync(resolve(root, path))) {
+      skipped.push(path);
+      return;
+    }
+    writeFileAtomic(resolve(root, path), content);
+    created.push(path);
+  };
+  const config = {
+    version: QA_VERSION,
+    lanes: {
+      offline: { proof: 'ci', runner: map.project.workspace === 'cargo' ? ['cargo', 'test'] : ['npm', 'test'], timeout_s: 600 },
+      live: { proof: 'signed', runner: 'prompt' },
+    },
+    signers: [],
+    global_paths: GLOBAL_PATH_CANDIDATES.filter((p) => existsSync(resolve(root, p))),
+    release_cap: DEFAULT_RELEASE_CAP,
+    grandfathered: map.items.filter((x) => x.status === 'verified' && x.qa_exempt === undefined).map((x) => x.id),
+  };
+  seed(QA_CONFIG_PATH, `${JSON.stringify(config, null, 2)}\n`);
+  if (!existsSync(resolve(root, QA_FEATURES_DIR))) seed(`${QA_FEATURES_DIR}/README.md`, FEATURES_README);
+  else skipped.push(QA_FEATURES_DIR);
+  return { root, created, skipped, grandfathered: created.includes(QA_CONFIG_PATH) ? config.grandfathered.length : null };
+}
+
+export function createSigner(dir, signer, { keyDir = join(homedir(), '.config/daedalus/qa-keys') } = {}) {
+  if (!QA_SLUG_RE.test(signer)) throw new DesignMapError('--signer: expected a kebab-case ID', { code: 'USAGE' });
+  const { root, map } = loadValidMap(dir);
+  // Settle everything that can fail before the key exists, because a retry never overwrites it.
+  const qa = loadValidQa(root, map);
+  const lanes = qa ? Object.entries(qa.config.lanes).filter(([, lane]) => lane.proof === 'signed').map(([id]) => id) : ['live'];
+  if (!lanes.length) throw new DesignMapError(`${QA_CONFIG_PATH} has no lane with proof "signed" for a signer to sign`, { code: 'NO_SIGNED_LANE' });
+  const path = resolveOutsideGit(join(keyDir, `${map.project.id}-${signer}.pem`), 'QA signing key', 'KEY_IN_REPO');
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  try {
+    // Exclusive create: never replace a key, and never follow a planted symlink.
+    writeFileSync(path, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+  } catch (err) {
+    if (err.code === 'EEXIST') throw new DesignMapError(`Refusing to overwrite an existing signing key: ${path}`, { code: 'KEY_EXISTS' });
+    throw err;
+  }
+  return {
+    path,
+    signer: {
+      id: signer,
+      public_key: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+      lanes,
+    },
+  };
+}
+
+function runInit(args) {
+  const flags = parse(args, { signer: { type: 'string' } }, 'init');
+  if (flags.help) return help();
+  if (flags.signer !== undefined) {
+    const res = createSigner(flags.dir, flags.signer);
+    console.error(`Private key (keep it secret) -> ${res.path}`);
+    console.error(`Add this entry to signers in ${QA_CONFIG_PATH}:`);
+    console.log(JSON.stringify(res.signer, null, 2));
+    return 0;
+  }
+  const res = initQa(flags.dir);
+  console.log(res.created.length ? 'Initialized the QA contract' : 'QA contract already present');
+  if (res.created.length) console.log(`  created: ${res.created.join(', ')}`);
+  if (res.skipped.length) console.log(`  skipped (already exists): ${res.skipped.join(', ')}`);
+  if (res.grandfathered !== null) console.log(`  grandfathered: ${res.grandfathered} verified cards (this list can only shrink)`);
+  return 0;
+}
+
+function runDue(args) {
+  const flags = parse(args, {
+    base: { type: 'string' }, head: { type: 'string' }, prior: { type: 'string' },
+    json: { type: 'boolean' }, strict: { type: 'boolean' },
+  }, 'due');
+  if (flags.help) return help();
+  if (!flags.base) throw new DesignMapError('qa due requires --base <ref>', { code: 'USAGE' });
+  const prior = flags.prior ? parsePrior(readJsonFile(resolve(flags.prior), '--prior file')) : [];
+  const res = computeDue(flags.dir, { base: flags.base, head: flags.head, prior });
+  if (!flags.head && probeGitRepo(flags.dir) === 'repo') {
+    const status = runGit(flags.dir, ['status', '--porcelain']);
+    if (!status.ok) throw new DesignMapError(`git status failed: ${status.stderr}`, { code: 'GIT_FAILED' });
+    if (status.stdout) res.warnings.push('uncommitted changes are not included, because due compares commits');
+  }
+  for (const w of res.warnings) console.error(`warning: ${w}`);
+  console.log(flags.json ? JSON.stringify(res, null, 2) : formatDue(res));
+  return res.ok ? 0 : 1;
+}
+
+function runMatrix(args) {
+  const flags = parse(args, { out: { type: 'string' } }, 'matrix');
+  if (flags.help) return help();
+  const { root, map } = loadValidMap(flags.dir);
+  const qa = loadValidQa(root, map);
+  if (!qa) throw new DesignMapError(`No ${QA_CONFIG_PATH}. Run \`daedalus qa init\` first`, { code: 'QA_NOT_ADOPTED' });
+  const text = renderQaMatrix(qa, map);
+  if (flags.out) {
+    const path = resolve(root, flags.out);
+    writeFileAtomic(path, text);
+    console.log(`Generated QA matrix -> ${path}`);
+  } else {
+    console.log(text.trimEnd());
+  }
+  return 0;
+}
+
+/** Run `daedalus qa <args>` and return the exit code. */
+export async function runQaCommand([sub, ...args]) {
+  if ([undefined, 'help', '-h', '--help'].includes(sub)) {
+    console.log(USAGE);
+    return sub === undefined ? 2 : 0;
+  }
+  switch (sub) {
+    case 'init': return runInit(args);
+    case 'due': return runDue(args);
+    case 'matrix': return runMatrix(args);
+    case 'run':
+    case 'verify':
+      console.error(`daedalus qa ${sub}: not yet implemented; landing in PR B`);
+      return 2;
+    default:
+      console.error(`Unknown qa command "${sub}".\n\n${USAGE}`);
+      return 2;
+  }
+}

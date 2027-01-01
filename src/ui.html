@@ -493,6 +493,28 @@ function referenceLessons(item) {
   return [...byRef];
 }
 
+const QA_TIER = { offline: '오프라인', live: '실환경', manual: '수동' };
+const QA_EXEMPT = { 'library-only': '라이브러리 전용', 'process-only': '절차 전용' };
+
+// Shows only what the repository declares. No run result is available here.
+function qaSection(item) {
+  const qa = bundle.qa;
+  if (!qa) return null;
+  const scenarios = qa.scenarios.filter(s => s.cards.includes(item.id));
+  const waiting = qa.grandfathered.includes(item.id);
+  return h('section', {}, h('h3', {}, 'QA 시나리오 (선언)'),
+    h('div', { class: 'pills' },
+      item.qa_exempt && h('span', { class: 'pill planned' }, 'QA 면제 · ' + (QA_EXEMPT[item.qa_exempt] ?? item.qa_exempt)),
+      waiting && h('span', { class: 'pill gate' }, 'QA 대기')),
+    h('p', { class: 'engine-meta' }, '저장소에 선언된 계획이며, 실행 결과가 아닙니다.'),
+    scenarios.length > 0
+      ? h('div', { class: 'card note' }, scenarios.map(s => h('div', {},
+        h('p', { class: 'label' }, [s.id, QA_TIER[s.tier] ?? s.tier, s.core && '핵심'].filter(Boolean).join(' · ')),
+        h('p', {}, s.title),
+        s.gap && h('p', { class: 'gap-box' }, `열린 간극 · 담당 ${s.gap.owner}`))))
+      : h('p', { class: 'engine-meta' }, '연결된 시나리오가 없습니다.'));
+}
+
 function itemDetail(id, milestone) {
   const { engines, items } = bundle;
   const item = items.find(x => x.id === id);
@@ -521,6 +543,7 @@ function itemDetail(id, milestone) {
       copyBtn('이슈 본문 복사', buildBrief(item, 'issue'), true)),
     item.current_gap && h('section', {}, h('h3', {}, '지금 빠진 것'), h('p', { class: 'gap-box' }, item.current_gap)),
     item.proof && h('section', {}, h('h3', {}, '검증 기록'), h('p', { class: 'answer' }, `${item.proof.checked_at} · ${item.proof.evidence}`)),
+    qaSection(item),
     h('section', {}, h('h3', {}, '반드시 살릴 핵심'), h('ul', { class: 'card check-list' }, item.must_keep.map(x => h('li', {}, x)))),
     h('section', {}, h('h3', {}, '이건 겉핥기 (탈락 기준)'), h('ul', { class: 'danger-box' }, item.not_enough.map(x => h('li', {}, x)))),
     lessons.length > 0 && h('section', {}, h('h3', {}, '레퍼런스에서 배운 점'),
