@@ -272,10 +272,10 @@ export function normalizeRepoPath(p) {
     .replace(/\/+$/, '');
 }
 
-export function writeFileAtomic(filePath, content) {
+export function writeFileAtomic(filePath, content, { mode } = {}) {
   mkdirSync(dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-  writeFileSync(tmpPath, content, 'utf8');
+  writeFileSync(tmpPath, content, { encoding: 'utf8', ...(mode !== undefined && { mode }) });
   renameSync(tmpPath, filePath);
 }
 

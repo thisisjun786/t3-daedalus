@@ -43,7 +43,8 @@ One JSON file per call to `daedalus goal audit record`. Unknown keys are rejecte
 
 - `cite` is `path#symbol`, `path:line`, `cmd:<command>`, or `commit:<sha>`. Locations are repository paths without spaces.
 - `ref` is a card, gate, or contract edit ID. Findings may also use `journey:<kebab-name>`, and zoom-out coverage may name any journey.
-- Together, the passes of a wave must cover every card and gate, plus every contract edit when an L4 seat ran. Otherwise the wave cannot extend the streak.
+- Together, the passes of a wave must cover every card and gate, and the L4 seat must cover every contract edit. Otherwise the wave cannot extend the streak, and the L4 lens does not count as run until every contract edit was covered.
+- `model` is the seat's `target`, as `model` or `providerInstanceId/model`.
 - A zoom-out that ran on `opus` also needs `fallback_reason`.
 
 **Refill.** A session that failed, before its replacement runs: `{ "type": "refill", "wave", "seat", "task_id", "sha", "reason" }`.
@@ -88,7 +89,7 @@ One JSON file per call to `daedalus goal audit record`. Unknown keys are rejecte
 
 - `weakens_contract: false`. A card whose contract lost or reworded text since base is refused outright.
 - `behavior_invariant_proof` with evidence for `behavior`, `defaults`, `external_contract`, `scope`, and `policy`.
-- `improvement_proof` with `metric`, `before`, `after`, and `regression_check`.
+- `improvement_proof` with `metric`, `before`, `after`, and `regression_check`. `before` and `after` are differing measurements.
 
 ## Stop Status
 

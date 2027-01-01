@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -227,6 +227,42 @@ describe('atomic wave convergence', () => {
     assert.deepEqual(evaluateAudit(state).waves[0].uncovered, ['contract:core/a']);
   });
 
+  it('counts defects merged before the wave settles once', () => {
+    const state = stateOf();
+    for (const s of open(state)) state.passes.push(pass(state, 1, s, [raw()]));
+    state.adjudications.push(
+      adjudication(state, 1, ['O-L1', 'A-L2', 'A-L3'].map((s) => confirm([`1:${s}:1`]))),
+      adjudication(state, 1, [
+        { update: 'D02', status: 'duplicate', duplicate_of: 'D01' }, { update: 'D03', status: 'duplicate', duplicate_of: 'D01' },
+        { candidates: ['1:O-L4:1'], status: 'duplicate', duplicate_of: 'D01' },
+      ]),
+    );
+    assert.equal(evaluateAudit(state).waves[0].new_core, 1);
+  });
+
+  it('counts an update that swaps in another root cause as new', () => {
+    const state = stateOf();
+    runWave(state, { 'O-L1': 1 });
+    const { candidates, ...swap } = confirm(['x'], { update: 'D01', root_cause: 'something else' });
+    state.adjudications.push(adjudication(state, 2, [swap]));
+    const live = runWave(state);
+    assert.deepEqual([live.waves[1].new_core, live.streak], [1, 0]);
+  });
+
+  it('never converges while a contract edit was never seen by a Decisions seat', () => {
+    const state = stateOf({ contract_edits: [{ id: 'contract:core/a', change: 'edited', may_weaken: true, fields: {} }] });
+    let live = evaluateAudit(state);
+    while (live.current) {
+      for (const { seat } of live.current.open) {
+        const p = pass(state, live.wave, seat);
+        if (seat.endsWith('L4')) p.coverage = p.coverage.filter((c) => !c.ref.startsWith('contract:'));
+        state.passes.push(p);
+      }
+      live = evaluateAudit(state);
+    }
+    assert.deepEqual([live.status, live.lenses], ['exhausted', ['L1', 'L2', 'L3']]);
+  });
+
   it('needs both model families in the streak and all four lenses before a candidate', () => {
     // Wave 1 loses both astra seats, so L2 and L3 have never run.
     const state = stateOf();
@@ -336,6 +372,9 @@ describe('receipts', () => {
     throwsCode(withPass({ sha: undefined }), 'SHA_MISMATCH');
     throwsCode(withPass({ task_id: 'session-1#item-2' }), 'AUDIT_INVALID', /one bare session ID/);
     throwsCode(withPass({ model: MODELS.A }), 'AUDIT_INVALID', /needs the opus family/);
+    for (const model of ['opus-astra', 'not-opus', 'codex/claude-opus-5-6']) {
+      throwsCode(withPass({ model }), 'AUDIT_INVALID', /needs the opus family/);
+    }
     throwsCode(withPass({ coverage: [] }), 'AUDIT_INVALID', /coverage must cite/);
     throwsCode(withPass({ coverage: [{ ref: 'core/a', cite: 'looks fine', checked: 'ok' }] }), 'AUDIT_INVALID', /cite must be/);
     throwsCode(withPass({ coverage: [{ ref: 'core/zzz', cite: 'src/a:1', checked: 'ok' }] }), 'AUDIT_INVALID', /unknown ref/);
@@ -404,6 +443,8 @@ describe('bucket guardrails', () => {
       [{ behavior_invariant_proof: { ...complete.behavior_invariant_proof, defaults: '' } }, /behavior_invariant_proof/],
       [{ improvement_proof: undefined }, /improvement_proof/],
       [{ improvement_proof: { ...complete.improvement_proof, after: 120 } }, /improvement_proof/],
+      [{ improvement_proof: { metric: {}, before: 2, after: 1, regression_check: false } }, /improvement_proof/],
+      [{ improvement_proof: { ...complete.improvement_proof, before: 'slow', after: 'fast' } }, /improvement_proof/],
       [{ core: true }, /core must be false/],
     ]) throwsCode(() => judge(withDeparture(overrides)), 'DEPARTURE_REJECTED', pattern);
   });
@@ -415,6 +456,18 @@ describe('bucket guardrails', () => {
     );
     throwsCode(() => judge(withDeparture(), { contract_edits }), 'DEPARTURE_REJECTED', /contract:core\/a/);
     assert.equal(judge(withDeparture({ ref: 'core/b', requirement: 'core/b.done_when[0]' }), { contract_edits }).ref, 'core/b');
+  });
+
+  it('ignores an update that names nothing', () => {
+    throwsCode(() => judge({ update: null, status: 'rejected', reason: 'external', cite: 'x' }), 'AUDIT_INVALID', /no finding/);
+  });
+
+  it('compares contracts by content and keeps card and decision IDs apart', () => {
+    const tree = (line, entry) => ({ map: { items: [{ id: 'decision/d1', decision_lines: [line] }] }, decisions: { entries: [entry] } });
+    const before = tree({ name: 'n', line: 'l' }, { id: 'd1', now: 'x', date: '2026-01-01' });
+    assert.deepEqual(contractEdits(before, tree({ line: 'l', name: 'n' }, { now: 'x', date: '2026-01-01', id: 'd1' })), []);
+    const edits = contractEdits(before, tree({ name: 'n', line: 'm' }, { id: 'd1', now: 'x', date: '2026-02-02' }));
+    assert.deepEqual(edits.map((e) => [e.id, e.may_weaken]), [['contract:decision/d1', true], ['contract:decision:d1', false]]);
   });
 
   it('makes intent-drift carry its question', () => {
@@ -500,7 +553,7 @@ describe('goal audit open', () => {
     assert.deepEqual(edits['contract:core/b'], ['edited', false, ['must_keep']]);
     assert.deepEqual(edits['contract:core/gone'].slice(0, 2), ['removed', true]);
     assert.deepEqual(edits['contract:core/new'].slice(0, 2), ['added', false]);
-    assert.equal(edits['contract:decision/d1'][0], 'added');
+    assert.equal(edits['contract:decision:d1'][0], 'added');
     const seats = nextAudit({ file: fx.out }).seats;
     for (const s of seats) assert.equal(s.brief.includes('Resume mostly works'), s.lens === 'L4', s.seat);
   });
@@ -510,6 +563,9 @@ describe('goal audit open', () => {
     throwsCode(() => fx.open({ out: join(fx.root, 'audit.json') }), 'AUDIT_IN_REPO');
     throwsCode(() => nextAudit({ file: join(fx.root, '.design-map/map.json') }), 'AUDIT_IN_REPO');
     throwsCode(() => fx.open({ ledger: join(fx.root, 'goal.json') }), 'LEDGER_IN_REPO');
+    const bare = tempDir();
+    git(bare, 'init', '-q', '--bare');
+    throwsCode(() => fx.open({ out: join(bare, 'private/audit.json') }), 'AUDIT_IN_REPO');
     for (const max of ['0', '-3', '2.5', 'ten', '999']) throwsCode(() => fx.open({ max }), 'INVALID_MAX');
     fx.lock(['core/a']);
     throwsCode(() => fx.open(), 'VALIDATION_FAILED', /core\/b/);
@@ -520,6 +576,28 @@ describe('goal audit open', () => {
     fx.open();
     throwsCode(() => fx.open(), 'AUDIT_EXISTS');
     throwsCode(() => openAudit(tempDir()), 'MISSING_DIR');
+  });
+
+  it('refuses a ledger rewritten while GitHub was being asked', () => {
+    const fx = fixture();
+    const runGh = () => {
+      fx.lock(['core/a']);
+      return '[]';
+    };
+    throwsCode(() => fx.open({ gh: true, runGh }), 'LEDGER_CHANGED');
+    assert.ok(!existsSync(fx.out));
+  });
+
+  it('records through a symlink into the real file and keeps it private', () => {
+    const fx = fixture();
+    const { state } = fx.open();
+    const link = join(fx.home, 'link.json');
+    symlinkSync(fx.out, link);
+    const receipt = join(fx.home, 'r.json');
+    writeJson(receipt, pass(state, 1, 'O-L1'));
+    recordAudit(receipt, { file: link });
+    assert.equal(JSON.parse(readFileSync(fx.out, 'utf8')).passes.length, 1);
+    assert.equal(statSync(fx.out).mode & 0o777, 0o600);
   });
 
   it('stops when the ledger changes mid-loop, and the packet says so', () => {
@@ -621,8 +699,11 @@ describe('goal audit CLI', () => {
     const { state } = fx.open();
     state.passes.push(pass(state, 1, 'O-L1', [raw('Seen under /ho' + 'me/alice/work')]));
     writeJson(fx.out, state);
-    assert.equal(packetAudit({ file: fx.out }).private_lines, 1);
+    assert.ok(packetAudit({ file: fx.out }).private_lines > 0);
     throwsCode(() => packetAudit({ file: fx.out, public: true }), 'PRIVATE_LEAK');
+    state.passes = [];
+    writeJson(fx.out, state);
+    assert.ok(!JSON.stringify(packetAudit({ file: fx.out, public: true })).includes(fx.home));
   });
 
   it('leaves the file untouched on a bad receipt and keeps every parallel record', async () => {

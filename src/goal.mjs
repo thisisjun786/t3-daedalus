@@ -70,12 +70,20 @@ function realpathOfNearest(path) {
   return parent === path ? path : join(realpathOfNearest(parent), basename(path));
 }
 
-/** Resolve a path for private state, refusing any location inside a git working tree. */
+/** A bare repository has no `.git` entry, so recognize its own layout. */
+function insideBareRepo(start) {
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (['HEAD', 'objects', 'refs'].every((name) => existsSync(join(dir, name)))) return true;
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+/** Resolve a path for private state, refusing any location inside a git repository. */
 export function resolveOutsideGit(rawPath, label, code) {
   const path = resolve(expandHome(rawPath));
   // Check both spellings: a symlink may lead into a repository, or sit inside one.
   for (const candidate of [path, realpathOfNearest(path)]) {
-    if (findGitRoot(dirname(candidate))) fail(`${label} must live outside any git working tree: ${path}`, code);
+    if (findGitRoot(dirname(candidate)) || insideBareRepo(dirname(candidate))) fail(`${label} must live outside any git working tree: ${path}`, code);
   }
   return path;
 }

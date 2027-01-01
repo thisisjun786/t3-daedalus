@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { probeGitRepo, runGit } from './check.mjs';
@@ -48,7 +48,7 @@ const WAVE_1 = ['O-L1', 'A-L2', 'A-L3', 'O-L4'];
 const WAVE_2 = ['A-L1', 'O-L2', 'O-L3', 'A-L4'];
 const CONTRACT_LISTS = ['done_when', 'must_keep', 'not_enough'];
 const CONTRACT_FIELDS = [...CONTRACT_LISTS, 'decision_lines'];
-const DECISION_FIELDS = ['kind', 'title', 'now', 'was', 'item_ids'];
+const DECISION_FIELDS = ['kind', 'date', 'title', 'now', 'was', 'item_ids'];
 const INVARIANTS = ['behavior', 'defaults', 'external_contract', 'scope', 'policy'];
 
 const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -65,9 +65,13 @@ const isText = (v) => typeof v === 'string' && v.trim().length > 0;
 const isLine = (v) => isText(v) && !/[\r\n]/.test(v);
 const isLocation = (v) => typeof v === 'string' && LOCATION_RE.test(v);
 const isCite = (v) => isLocation(v) || (isLine(v) && CITE_RE.test(v));
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** Stable text of a JSON value. Object key order carries no meaning. */
+const canonical = (v) => JSON.stringify(v ?? null, (_, x) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const same = (a, b) => canonical(a) === canonical(b);
 const normalize = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+
+const isMeasure = (v) => Number.isFinite(v) || (isText(v) && /\d/.test(v));
 
 function fail(message, code = 'AUDIT_INVALID') {
   throw new DesignMapError(message, { code });
@@ -106,8 +110,8 @@ export function contractEdits(before, after) {
     }
     if (a && b && !Object.keys(fields).length) continue;
     const dropped = Object.values(fields).some((f) => {
-      const kept = new Set(entries(f.after).map((x) => JSON.stringify(x)));
-      return entries(f.before).some((x) => !kept.has(JSON.stringify(x)));
+      const kept = new Set(entries(f.after).map(canonical));
+      return entries(f.before).some((x) => !kept.has(canonical(x)));
     });
     const change = !a ? 'added' : !b ? 'removed' : 'edited';
     edits.push({ id: `contract:${id}`, change, may_weaken: change === 'removed' || dropped, fields });
@@ -122,7 +126,9 @@ export function contractEdits(before, after) {
     }
     if (!Object.keys(fields).length) continue;
     const change = !a ? 'added' : !b ? 'removed' : 'edited';
-    edits.push({ id: `contract:decision/${id}`, change, may_weaken: change !== 'added', fields });
+    const reworded = Object.keys(fields).some((f) => f !== 'date');
+    // Card IDs contain no colon, so a decision can never share an ID with a card.
+    edits.push({ id: `contract:decision:${id}`, change, may_weaken: change !== 'added' && reworded, fields });
   }
   return edits;
 }
@@ -223,9 +229,15 @@ function checkPass(pass, seat, state, refs) {
   onlyKeys(pass, PASS_KEYS, label);
   checkSession(pass, state, label);
   need(isLine(pass.model), `${label}: model must name the model that ran`);
-  const model = pass.model.toLowerCase();
-  const fallback = seat.seat === 'Z' && model.includes('opus');
-  need(fallback || model.includes(seat.family), `${label}: seat needs the ${seat.family} family, receipt says ${pass.model}`);
+  const ran = (family) => {
+    const { providerInstanceId, model } = FAMILIES[family];
+    return [model, `${providerInstanceId}/${model}`].includes(pass.model);
+  };
+  const fallback = seat.seat === 'Z' && ran('opus');
+  need(
+    fallback || ran(seat.family),
+    `${label}: seat needs the ${seat.family} family (${FAMILIES[seat.family].model}), receipt says ${pass.model}`,
+  );
   if (fallback) need(isText(pass.fallback_reason), `${label}: a zoom-out on opus needs fallback_reason`);
   need(Array.isArray(pass.coverage) && pass.coverage.length > 0, `${label}: coverage must cite at least one checked item`);
   for (const c of pass.coverage) {
@@ -289,17 +301,15 @@ function checkDeparture(f, state, label) {
   );
   const gain = f.improvement_proof;
   need(
-    isObject(gain) && ['metric', 'before', 'after', 'regression_check'].every((k) => isText(String(gain[k] ?? '')))
+    isObject(gain) && isText(gain.metric) && isText(gain.regression_check) && isMeasure(gain.before) && isMeasure(gain.after)
       && String(gain.before).trim() !== String(gain.after).trim(),
-    `${at} needs improvement_proof with metric, differing before and after, and regression_check. ${redirect}`,
+    `${at} needs improvement_proof with metric, differing measured before and after, and regression_check. ${redirect}`,
     'DEPARTURE_REJECTED',
   );
   const targets = [f.ref, f.requirement].filter(Boolean);
   const weakened = state.contract_edits.find((e) => {
     const id = e.id.slice('contract:'.length);
-    return e.may_weaken && targets.some((t) => (
-      t === e.id || t === id || t.startsWith(`${id}.`) || (id.startsWith('decision/') && t === `decision:${id.slice(9)}`)
-    ));
+    return e.may_weaken && targets.some((t) => t === e.id || t === id || t.startsWith(`${id}.`));
   });
   need(!weakened, `${at} touches ${weakened?.id}, whose contract lost or reworded text since base. ${redirect}`, 'DEPARTURE_REJECTED');
   need(!f.core, `${at} changes no behavior, so core must be false`, 'DEPARTURE_REJECTED');
@@ -316,14 +326,14 @@ function createRegistry(state, refs) {
   const candidates = new Map();
   let lastId = 0;
 
-  const open = (key) => items.find((i) => (i.id === key || i.candidates.includes(key)) && i.status !== 'duplicate');
+  const settledCauses = new Set();
+  const open = (key) => isText(key) && items.find((i) => (i.id === key || i.candidates.includes(key)) && i.status !== 'duplicate');
 
   function merge(into, item, ids) {
     into.candidates.push(...ids);
     if (item) Object.assign(item, { status: 'duplicate', candidates: [] });
   }
 
-  /** Apply one verdict. Returns true when it confirms a core drift nobody had confirmed before. */
   function apply(verdict, label) {
     onlyKeys(verdict, VERDICT_KEYS, label);
     need(VERDICT_STATUSES.includes(verdict.status), `${label}: status must be one of ${VERDICT_STATUSES.join(', ')}`);
@@ -357,7 +367,7 @@ function createRegistry(state, refs) {
       const target = open(verdict.duplicate_of);
       need(target && target !== item && target.status === 'confirmed', `${label}: duplicate_of must name a confirmed finding`);
       merge(target, item, item ? item.candidates : ids);
-      return false;
+      return;
     }
     need(verdict.duplicate_of === undefined, `${label}: duplicate_of belongs to status duplicate`);
 
@@ -372,7 +382,7 @@ function createRegistry(state, refs) {
           `${label}: root cause already registered as ${twin.id} with another bucket or core value, update ${twin.id} instead`,
         );
         merge(twin, item, item ? item.candidates : ids);
-        return false;
+        return;
       }
     } else if (status === 'rejected') {
       need(REJECT_REASONS.includes(verdict.reason), `${label}: rejected needs reason of ${REJECT_REASONS.join(', ')}`);
@@ -382,7 +392,7 @@ function createRegistry(state, refs) {
     }
 
     if (!item) {
-      item = { id: null, candidates: [...ids], wasCore: false };
+      item = { id: null, candidates: [...ids] };
       items.push(item);
     }
     if (status !== 'confirmed') {
@@ -391,14 +401,23 @@ function createRegistry(state, refs) {
     }
     Object.assign(item, { status, fields });
     if (status === 'confirmed' && !item.id) item.id = `D${String(++lastId).padStart(2, '0')}`;
-    const isNew = status === 'confirmed' && fields.core && !item.wasCore;
-    if (isNew) item.wasCore = true;
-    return isNew;
+  }
+
+  /**
+   * Count core root causes confirmed now and never counted before. Counting causes instead of verdicts means a merge
+   * inside the wave counts once, and an update that swaps in another cause still counts as new.
+   */
+  function settleCore() {
+    const causes = items.filter((i) => i.status === 'confirmed' && i.fields.core).map((i) => normalize(i.fields.root_cause));
+    const fresh = causes.filter((c) => !settledCauses.has(c));
+    for (const c of fresh) settledCauses.add(c);
+    return fresh.length;
   }
 
   return {
     items,
     apply,
+    settleCore,
     addPass(pass) {
       for (const [i, raw] of pass.findings.entries()) {
         candidates.set(`${pass.wave}:${pass.seat}:${i + 1}`, { raw, judged: false });
@@ -451,15 +470,6 @@ function checkTaskIds(state) {
   }
 }
 
-/** Required coverage of one wave: every card and gate, plus each contract edit when a Decisions seat ran. */
-function requiredRefs(state, seats) {
-  return [
-    ...state.scope.cards.map((c) => c.id),
-    ...state.scope.gates.map((g) => g.id),
-    ...(seats.some((s) => s.lens === 'L4') ? state.contract_edits.map((e) => e.id) : []),
-  ];
-}
-
 /**
  * Replay every receipt and derive the live state. Pure: no clock, no disk, no stored counters.
  * A wave is judged only once all its seats are filled or omitted and every candidate has a verdict, so the order
@@ -471,7 +481,7 @@ export function evaluateAudit(state) {
   const refs = knownRefs(state);
   const registry = createRegistry(state, refs);
   const ctx = {
-    streak: 0, families: new Set(), lenses: new Set(), zoomSpent: false, used: 0, ordinal: 0, prevNewCore: 0,
+    streak: 0, families: new Set(), lenses: new Set(), decided: new Set(), zoomSpent: false, used: 0, ordinal: 0, prevNewCore: 0,
   };
   const waves = [];
   const resetStreak = () => {
@@ -480,14 +490,12 @@ export function evaluateAudit(state) {
   };
   const of = (list, wave) => list.filter((r) => r.wave === wave);
   const applyAll = (records, label) => {
-    let count = 0;
     for (const rec of records) {
       onlyKeys(rec, ADJUDICATION_KEYS, label);
       checkSession(rec, state, label);
       need(Array.isArray(rec.verdicts) && rec.verdicts.length > 0, `${label}: verdicts must not be empty`);
-      for (const [i, v] of rec.verdicts.entries()) if (registry.apply(v, `${label}.verdicts[${i}]`)) count++;
+      for (const [i, v] of rec.verdicts.entries()) registry.apply(v, `${label}.verdicts[${i}]`);
     }
-    return count;
   };
 
   let wave = 1;
@@ -497,7 +505,8 @@ export function evaluateAudit(state) {
     const verdicts = of(state.adjudications, wave);
     for (const v of verdicts) need(['before', 'during'].includes(v.phase), `adjudication ${wave}: phase must be before or during`);
     // A finding confirmed after the loop stopped reopens the question before the next wave is planned.
-    const late = applyAll(verdicts.filter((v) => v.phase === 'before'), `adjudication ${wave}`);
+    applyAll(verdicts.filter((v) => v.phase === 'before'), `adjudication ${wave}`);
+    const late = registry.settleCore();
     if (late) {
       resetStreak();
       ctx.prevNewCore = late;
@@ -540,7 +549,7 @@ export function evaluateAudit(state) {
       need(isText(rec.reason), `omission ${wave}:${rec.seat}: reason is required`);
       seat.state = 'omitted';
     }
-    const newCore = applyAll(verdicts.filter((v) => v.phase === 'during'), `adjudication ${wave}`);
+    applyAll(verdicts.filter((v) => v.phase === 'during'), `adjudication ${wave}`);
 
     const all = [...seats.values()];
     const openSeats = all.filter((s) => s.state === 'open');
@@ -551,12 +560,25 @@ export function evaluateAudit(state) {
     }
 
     // Settle the whole wave at once.
+    const newCore = registry.settleCore();
     const omitted = all.filter((s) => s.state === 'omitted').map((s) => s.seat);
-    const covered = new Set(passes.flatMap((p) => p.coverage.map((c) => c.ref)));
-    const uncovered = plan.kind === 'zoom-out' ? [] : requiredRefs(state, plan.seats).filter((r) => !covered.has(r));
+    const refsOf = (list) => new Set(list.flatMap((p) => p.coverage.map((c) => c.ref)));
+    const covered = refsOf(passes);
+    const decided = refsOf(passes.filter((p) => seats.get(p.seat).lens === 'L4'));
+    for (const r of decided) ctx.decided.add(r);
+    const edits = state.contract_edits.map((e) => e.id);
+    const uncovered = plan.kind === 'zoom-out' ? [] : [
+      ...[...state.scope.cards, ...state.scope.gates].map((s) => s.id).filter((r) => !covered.has(r)),
+      // Only Decisions seats are shown the contract edits, so only their coverage counts.
+      ...(plan.seats.some((s) => s.lens === 'L4') ? edits.filter((r) => !decided.has(r)) : []),
+    ];
     // An omitted seat spends its slot without becoming a pass, so a loop of omissions still ends.
     ctx.used += all.length;
-    for (const s of all) if (s.state === 'filled' && s.lens !== 'Z') ctx.lenses.add(s.lens);
+    for (const s of all) {
+      // The Decisions lens has not really run until every contract edit was looked at.
+      const ran = s.state === 'filled' && s.lens !== 'Z' && (s.lens !== 'L4' || edits.every((r) => ctx.decided.has(r)));
+      if (ran) ctx.lenses.add(s.lens);
+    }
     if (newCore || omitted.length || uncovered.length) resetStreak();
     else {
       ctx.streak += passes.length;
@@ -614,7 +636,11 @@ export function defaultAuditDir(projectId) {
   return join(homedir(), '.local/share/t3-workflow/audits', projectId);
 }
 
-const outsideGit = (path) => resolveOutsideGit(path, 'Audit state', 'AUDIT_IN_REPO');
+/** The real path, so a symlink and its target share one lock and one file. */
+function outsideGit(raw) {
+  const path = resolveOutsideGit(raw, 'Audit state', 'AUDIT_IN_REPO');
+  return existsSync(path) ? realpathSync(path) : path;
+}
 
 /** The named file, or the most recently opened loop of the project at `dir`. */
 function findAudit({ dir = process.cwd(), file } = {}) {
@@ -669,7 +695,7 @@ function withLock(path, fn) {
   }
 }
 
-const save = (path, state) => writeFileAtomic(path, `${JSON.stringify(state, null, 2)}\n`);
+const save = (path, state) => writeFileAtomic(path, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -699,8 +725,11 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
   if (loop !== undefined) need(ID_RE.test(loop), '--loop: use letters, digits, ".", "_" or "-"', 'INVALID_LOOP');
   if (out) outsideGit(out);
   // Runs `daedalus check` on the map as well, so a loop never starts on a broken baseline.
-  const baseline = checkGoal(dir, { ledger: ledgerPath, gh, ...(runGh && { runGh }) });
+  need(existsSync(path), `Missing required file: goal ledger ${path}`, 'MISSING_FILE');
   const raw = readFileSync(path);
+  const baseline = checkGoal(dir, { ledger: ledgerPath, gh, ...(runGh && { runGh }) });
+  // GitHub lookups take a while. Freeze exactly the ledger that was checked.
+  need(existsSync(path) && readFileSync(path).equals(raw), 'The goal ledger changed while it was being checked. Run open again', 'LEDGER_CHANGED');
   const ledger = JSON.parse(raw.toString('utf8'));
 
   need(probeGitRepo(root) === 'repo', 'An audit pins a commit, so the target must be a git repository', 'GIT_FAILED');
@@ -922,7 +951,7 @@ export function recordAudit(receiptPath, options = {}) {
   need(existsSync(path), `Missing required file: audit ${path}`, 'MISSING_FILE');
   return withLock(path, () => {
     const { state, live } = loadAudit({ file: path });
-    if (live.current) assertLedgerFrozen(state);
+    assertLedgerFrozen(state);
     const next = append(state, live, receipt);
     const after = evaluateAudit(next);
     save(path, next);
@@ -978,7 +1007,10 @@ export function packetAudit(options = {}) {
       ...(live.current?.pending ?? []).map((c) => ({ ...c, candidates: [c.id], status: 'awaiting-verdict' })),
     ],
   };
-  const leaks = findPrivateLeaks(formatPacket(packet), loadBlocklist(options.blocklist));
+  if (options.public) delete packet.file;
+  // The state path is private by nature, so it is dropped from a public packet and not counted as a leak otherwise.
+  const text = `${formatPacket(packet)}\n${JSON.stringify({ ...packet, file: undefined }, null, 2)}`;
+  const leaks = findPrivateLeaks(text, loadBlocklist(options.blocklist));
   if (options.public && leaks.length) {
     throw new DesignMapError(
       `Packet withheld, it contains private text:\n${leaks.map((l) => `  - ${l}`).join('\n')}`,

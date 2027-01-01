@@ -202,7 +202,7 @@ function runAuditCommand([sub, ...args], flags, dir) {
       const { state } = res;
       console.log(`Opened audit loop ${state.loop} at ${state.sha.slice(0, 12)} -> ${res.path}`);
       console.log(`  scope: ${state.scope.cards.length} cards, ${state.scope.gates.length} gates, ${state.contract_edits.length} contract edits since base, budget ${state.max}`);
-      console.log('  next: run `daedalus goal audit next`');
+      console.log(`  next: run \`daedalus goal audit next${flags.out ? ` --file ${res.path}` : ''}\``);
       return;
     }
     case 'next': {
@@ -216,7 +216,7 @@ function runAuditCommand([sub, ...args], flags, dir) {
     case 'packet': {
       const res = packetAudit({ ...options, public: flags.public === true, blocklist: flags.blocklist });
       if (res.private_lines) {
-        console.error(`warning: ${res.private_lines} packet line${res.private_lines === 1 ? '' : 's'} hold private text, keep this packet outside git`);
+        console.error('warning: this packet holds private text, keep it outside git');
       }
       console.log(flags.json ? JSON.stringify(res, null, 2) : formatPacket(res).trimEnd());
     }
