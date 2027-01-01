@@ -110,7 +110,7 @@ An opt-in layer for repositories that want each user-facing card proven through 
 
 In CI, `reusable-qa-gate.yml` is called twice: `mode: offline` from a `pull_request` workflow runs the affected scenarios of a CI lane, and `mode: proof` from a `pull_request_target` workflow verifies signed receipts without ever checking out the pull request.
 
-`daedalus qa init --with-ci` writes both callers, `.github/workflows/qa-offline.yml` (one job per CI lane) and `.github/workflows/qa-proof.yml`. It also works on a repository that already adopted QA. Existing workflow files are kept and reported as skipped unless you add `--force`, which never touches the QA contract. Uncomment `setup_cmd` in `qa-offline.yml` if the lane needs the product installed first. Once both workflows are on the default branch, require the `qa-offline / QA Offline` and `qa-proof / QA Proof` checks.
+`daedalus qa init --with-ci` writes both callers, `.github/workflows/qa-offline.yml` (one job per CI lane) and `.github/workflows/qa-proof.yml`. It also works on a repository that already adopted QA. For a project in a subdirectory, the files go to the git root with `working_directory` set. If several projects share one repository, add a job for each further project by hand. Existing workflow files are kept and reported as skipped unless you add `--force`, which never touches the QA contract. Uncomment `setup_cmd` in `qa-offline.yml` if the lane needs the product installed first. Once both workflows are on the default branch, require the `qa-offline / QA Offline` and `qa-proof / QA Proof` checks.
 
 ## Reusable CI Kit
 

@@ -348,7 +348,7 @@ describe('qa init --with-ci', () => {
       assert.match(yaml, /^permissions: \{\}$/m);
       // The called workflow's offline job requests both, and GitHub refuses to start a caller that grants less.
       assert.match(yaml, /^    permissions:\n      contents: read\n      actions: read/m);
-      assert.doesNotMatch(yaml, /: write|secrets|@main\b/);
+      assert.doesNotMatch(yaml, /working_directory|: write|secrets|@main\b/);
     }
     assert.match(text(root, OFFLINE), /^  qa-offline:$[^]*^      lane: 'offline'$/m);
     assert.match(text(root, PROOF_CI), /# zizmor: ignore\[dangerous-triggers\]/);
@@ -384,6 +384,21 @@ describe('qa init --with-ci', () => {
     initQa(signed);
     edit(signed, CONFIG, (c) => { delete c.lanes.offline; });
     assert.deepEqual(initQa(signed, { withCi: true }).created, [PROOF_CI]);
+  });
+
+  it('writes the callers of a nested project at the git root', () => {
+    const outer = temp();
+    git(outer, 'init', '-q');
+    const root = join(outer, "packages/it's");
+    mkdirSync(dirname(root), { recursive: true });
+    renameSync(repo({ qa: false }), root);
+    const first = initQa(root, { withCi: true });
+    assert.deepEqual(first.created.slice(-2), [`../../${OFFLINE}`, `../../${PROOF_CI}`]);
+    assert.equal(existsSync(join(root, '.github')), false);
+    for (const path of [OFFLINE, PROOF_CI]) {
+      assert.match(text(outer, path), /^      working_directory: 'packages\/it''s'$/m);
+    }
+    assert.deepEqual(initQa(root, { withCi: true }).created, []);
   });
 
   it('rejects flag combinations that would be ignored', () => {

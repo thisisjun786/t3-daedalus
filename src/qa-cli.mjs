@@ -1,9 +1,9 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { checkLoadedDesignMap, probeGitRepo, runGit } from './check.mjs';
+import { checkLoadedDesignMap, findGitRoot, probeGitRepo, runGit } from './check.mjs';
 import { REUSABLE_WORKFLOW_PIN } from './init.mjs';
 import { resolveOutsideGit } from './private-path.mjs';
 import { formatVerify, verifyExitCode, verifyQa } from './qa-proof.mjs';
@@ -28,7 +28,7 @@ const USAGE = `Usage: daedalus qa <command> [options]
 
   init    [--with-ci [--force]] [--signer <id>] [--dir <repo>]
           Seed .design-map/qa/ and grandfather the currently verified cards.
-          --with-ci also writes .github/workflows/qa-offline.yml and qa-proof.yml, keeping existing files.
+          --with-ci also writes .github/workflows/qa-offline.yml and qa-proof.yml at the git root, keeping existing files.
           --force lets --with-ci overwrite those two workflows. It never touches the QA contract.
           --signer creates an Ed25519 key outside git and prints its public half.
   due     --base <ref> [--head <ref>] [--prior <file>] [--json] [--strict] [--dir <repo>]
@@ -89,8 +89,11 @@ A verified card needs at least one \`offline\` scenario and no open \`gap\`.
 
 const QA_GATE = `thisisjun786/t3-daedalus/.github/workflows/reusable-qa-gate.yml@${REUSABLE_WORKFLOW_PIN} # v0.4.0`;
 
+/** Input for a project below the repository root, quoted so that any directory name stays a string. */
+const directoryInput = (dir) => (dir ? `\n      working_directory: '${dir.replaceAll("'", "''")}'` : '');
+
 /** One job per CI lane, because offline mode runs exactly one lane. */
-function offlineWorkflow(lanes) {
+function offlineWorkflow(lanes, dir) {
   return `name: QA Offline
 
 on: pull_request
@@ -106,13 +109,13 @@ ${lanes.map((lane) => `  qa-${lane}:
     with:
       mode: offline
       design_map_ref: ${REUSABLE_WORKFLOW_PIN}
-      lane: '${lane}'
+      lane: '${lane}'${directoryInput(dir)}
       # Uncomment when the lane needs the product installed or built first.
       # setup_cmd: npm ci
 `).join('\n')}`;
 }
 
-function proofWorkflow() {
+function proofWorkflow(dir) {
   return `name: QA Proof
 
 # GitHub runs pull_request_target workflows from the default branch, so this check starts once this file is merged there
@@ -132,7 +135,7 @@ jobs:
     uses: ${QA_GATE}
     with:
       mode: proof
-      design_map_ref: ${REUSABLE_WORKFLOW_PIN}
+      design_map_ref: ${REUSABLE_WORKFLOW_PIN}${directoryInput(dir)}
 `;
 }
 
@@ -203,8 +206,12 @@ export function initQa(dir, { withCi = false, force = false } = {}) {
     // An adopted contract may have renamed its lanes, and its IDs go into YAML, so read them back validated.
     const { lanes } = loadValidQa(root, map).config;
     const ciLanes = Object.keys(lanes).filter((id) => lanes[id].proof === 'ci');
-    if (ciLanes.length) seed('.github/workflows/qa-offline.yml', offlineWorkflow(ciLanes), { overwrite: force });
-    seed('.github/workflows/qa-proof.yml', proofWorkflow(), { overwrite: force });
+    // GitHub only reads workflows at the repository root, which can sit above a nested project.
+    const repoRoot = findGitRoot(root) ?? root;
+    const project = relative(repoRoot, root).split(sep).join('/');
+    const workflow = (file) => relative(root, join(repoRoot, '.github/workflows', file)).split(sep).join('/');
+    if (ciLanes.length) seed(workflow('qa-offline.yml'), offlineWorkflow(ciLanes, project), { overwrite: force });
+    seed(workflow('qa-proof.yml'), proofWorkflow(project), { overwrite: force });
   }
   return { root, created, skipped, overwritten, grandfathered: created.includes(QA_CONFIG_PATH) ? config.grandfathered.length : null };
 }
