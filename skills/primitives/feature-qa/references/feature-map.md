@@ -34,6 +34,7 @@ Gather the facts from the repository first: routes, commands, menus, package exp
       "tier": "offline",
       "lane": "desktop",
       "core": false,
+      "requires_engines": ["pdf-renderer"],
       "input": { "menu": ["File", "Export"] },
       "expect": "The finished status appears, and the saved file matches the CLI export",
       "gap": {

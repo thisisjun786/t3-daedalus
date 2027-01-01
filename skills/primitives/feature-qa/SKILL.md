@@ -13,16 +13,19 @@ Read [references/feature-map.md](./references/feature-map.md) before writing a f
 
 ## Workflow
 
-1. **Confirm the switch and the door.** QA is enabled only when `.design-map/qa/config.json` exists. When it is missing, say so and stop, unless the user asked to adopt QA, in which case run `daedalus qa init`. Under a read-only caller (`fc`, `fw`, `fu`, or an audit), edit nothing: report coverage gaps, due scenarios, and verdicts, then stop.
+1. **Confirm the door, then the switch.**
+   - Under a read-only caller (`fc`, `fw`, `fu`, or an audit), never edit the repository, run `daedalus qa init`, or publish. Run only the scope the caller asked for, report coverage gaps, due scenarios, and verdicts, then stop. When an audit needs full-suite receipts, run `daedalus qa run --scope full --sign <signer>` at the pinned commit, which stores them outside git.
+   - QA is enabled only when `.design-map/qa/config.json` exists. When it is missing, say so and stop, unless the user asked an execute door to adopt QA, in which case run `daedalus qa init`.
 2. **Pick the mode.** Use Map to create or maintain the map, Author when a PR touches a user-facing card, Run for a PR, checkpoint, or release, and Triage for every verdict that is not `PASS`.
 3. **Map.**
    - Create: start with the 3 to 5 primary user-facing features. For each, write `.design-map/qa/features/<id>.json` with its sub-features as scenarios, every real entry point in `reach`, the interaction in `input`, the observable proof in `expect`, and traps in `gotchas`. Prove the first scenario end to end before writing the rest.
    - Maintain: sweep the whole map against the source and recent changes. Fix stale entry points, missing features, and unlinked cards. Report a product regression instead of rewriting the map to match it. End as `clean`, `changed`, or `blocked`.
 4. **Author.** Co-ship the product-entry scenario in the same PR as the card change. When the entry wiring lands in a later wave, ship an owned `gap` with the exact `expected_failure` observed today. Watch every new scenario fail for the right reason before trusting its pass.
-5. **Run the smallest sufficient scope.**
-   - PR: `daedalus qa due --base <ref>`, then `daedalus qa run --base <ref>` for affected offline scenarios, core smoke, and prior failures. This costs no model calls. Lanes with `ci` proof run in CI. Lanes that need a real OS or hardware use `signed` proof: an Ed25519 receipt for the exact head commit, which CI verifies against the signers in the base commit.
-   - Checkpoint: `daedalus qa run --scope full` for every offline scenario.
-   - Milestone or release exit, before `daedalus goal check --final`: `daedalus qa run --scope release`, which adds the capped `core` journeys in the `live` and `manual` tiers. Get the real-model budget approved before the first `live` call.
+5. **Run the smallest sufficient scope**, on the final commit. Any later commit makes signed receipts stale for a PR, so rerun and sign again.
+   - PR: `daedalus qa due --base <ref>`, then `daedalus qa run --base <ref>` for affected offline scenarios, core smoke, and prior failures. This costs no model calls. Lanes with `ci` proof run in CI. For each due lane with `signed` proof (a real OS or hardware), push the commit, then run `daedalus qa run --lane <lane> --base <ref> --sign <signer> --publish` on that host. CI verifies the Ed25519 receipt for the exact head commit against the signers in the base commit. Check it with `daedalus qa verify --base <sha> --head <sha>`.
+   - Checkpoint: `daedalus qa run --scope full --sign <signer>` for every offline scenario. The drift audit reads these local receipts.
+   - Milestone or release exit, before `daedalus goal check --final`: `daedalus qa run --scope release --sign <signer>`, which adds the capped `core` journeys in the `live` and `manual` tiers. Get the real-model budget approved before the first `live` call.
+   - When lanes live on different hosts, run each with `--lane <lane>` on its own host. With no authorized signer on a host, report those receipts as missing instead of claiming the scope passed.
 6. **Triage by verdict.**
    - `FAIL`: fix the product, or fix the scenario only when it contradicts the recorded contract.
    - `BLOCKED`: restore the missing prerequisite and rerun. It is not a pass and not a gap.
@@ -40,7 +43,7 @@ Read [references/feature-map.md](./references/feature-map.md) before writing a f
 - `live` and `manual` results never replace the offline scenario a `verified` card needs, and never run on routine PRs.
 - Sign only from a clean tree, with a key already authorized for that lane. Never publish a receipt under a read-only caller, and never run unreviewed fork code on a signing host.
 - Keep keys, receipts, and raw evidence outside git.
-- When the installed CLI lacks a `daedalus qa` subcommand or reports it as not implemented, do the map and authoring work, drive the entry point directly, and report the CLI verdict as unverified. Never invent a receipt.
+- When the installed CLI lacks a `daedalus qa` subcommand or reports it as not implemented, do any map and authoring work the caller allows, drive the entry point directly, and report the CLI verdict as unverified. Never invent a receipt.
 
 ## Verification
 
