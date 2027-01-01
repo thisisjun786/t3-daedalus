@@ -1,7 +1,7 @@
 # t3-daedalus (Daedalus for T3) Authoring Guide
 
 `t3-daedalus` (`thisisjun786/t3-daedalus`) is the active **Daedalus for T3 Code** unified engineering harness (ahead of the canonical LINA / **Larnax**-integrated edition; CLI commands stay `daedalus`, `ddl`, and `design-map`). It combines:
-1. **Four cognitive entry doors** (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena suffixes) routing **37 shared, door-agnostic primitives** (41 skills total, including `devkit` with 25 principles + 19 T3 playbooks, `harden`, `goal-ledger`, and `drift-audit`).
+1. **Four cognitive entry doors** (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena suffixes) routing **38 shared, door-agnostic primitives** (42 skills total, including `devkit` with 25 principles + 19 T3 playbooks, `harden`, `goal-ledger`, `drift-audit`, and `feature-qa`).
 2. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, and `design-map` compatibility alias — zero-dependency Node.js `>=22` ESM): drift checker, real git commit proof verification, anti-shallow brief compiler, hardened `goal` ledger engine, multi-pass `goal audit` drift loop, self-hosted multi-project web hub, and reusable GitHub Actions CI kit.
 
 ## Layout
@@ -12,7 +12,7 @@ src/              Zero-dep Node >=22 ESM engine (schema, check, goal, audit, bri
 tests/            Node test suite (`npm test`)
 skills/
 ├── doors/        4 cognitive entry points (fw, fu, fg, fc)
-└── primitives/   37 shared skills callable by any door in an acyclic DAG (including devkit with 25 principles + 19 playbooks, harden, goal-ledger, drift-audit)
+└── primitives/   38 shared skills callable by any door in an acyclic DAG (including devkit with 25 principles + 19 playbooks, harden, goal-ledger, drift-audit, feature-qa)
 scripts/gates/    Repository & skill contract gate (`npm run check`)
 .github/workflows/ Reusable CI kit + repository CI
 deploy/           Hardened Docker & auto-sync scripts for the multi-project hub

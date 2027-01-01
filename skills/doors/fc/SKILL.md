@@ -26,6 +26,7 @@ Separate real working quality from plausible-looking AI slop and self-reported "
    - Zero-context handoff check and fake/fallback scan: Call the Skill tool twice, for "coldread" and "demock".
    - Weighing multiple independent model reviews strictly by cited evidence: Call the Skill tool with "adjudicate".
    - Multi-pass drift verification of a goal ledger or milestone on a repository that contains `.design-map/map.json`: Call the Skill tool with "drift-audit", return its Drift Packet, and stop.
+   - A PR or card with user-facing behavior in a repository that contains `.design-map/qa/config.json`: Call the Skill tool with "feature-qa" in read-only audit mode, and report coverage gaps, due scenarios, and verdicts without editing or publishing.
    - Auditing against engineering principles when relevant: Call the Skill tool with "devkit".
    - Auditing or verifying claims about an app, game, binary, firmware, or shipped artifact, or checking a reference report or design doc against the real artifact: Call the Skill tool with "fre" (read-only, uncensored lane, depends on the installed REA skill).
 
