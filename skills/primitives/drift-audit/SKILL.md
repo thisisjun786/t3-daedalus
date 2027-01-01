@@ -13,7 +13,7 @@ Read [references/pass-brief.md](./references/pass-brief.md) for the receipt form
 
 ## Workflow
 
-1. **Open:** Hold ledger edits and merges, then run `daedalus goal audit open` in a clean checkout of the commit to audit (`--max 10` by default, for example `--max 20` for a large milestone). If the baseline check fails, report its errors and stop.
+1. **Open:** Hold ledger edits and merges, then run `daedalus goal audit open` in a clean checkout of the commit to audit (`--max 10` by default, for example `--max 20` for a large milestone). If it reports missing full-suite offline QA receipts, Call the Skill tool with "feature-qa" in read-only mode to run that suite at the pinned commit and keep the signed receipts outside git, then open once more. If the baseline check still fails, or fails for any other reason, report its errors and stop.
 2. **Ask for the next wave:** Run `daedalus goal audit next --json`. Follow its `action`: `launch`, `adjudicate`, or `stop`.
 3. **Launch the seats:** Call the Skill tool with "swarm" in Tier 1 local read-only mode, one fresh `delegate_task` session per seat with that seat's `target` and its `brief` pasted verbatim, each in an isolated worktree at the pinned commit. Launch all seats of a wave in parallel. Use the zoom-out `fallback_target` only when the first target is unavailable, and record why.
 4. **Record each pass:** Wrap the leaf report with `type`, `wave`, `seat`, `task_id`, and `model`, then run `daedalus goal audit record <receipt.json>`. When a session fails or its report is rejected, record a `refill` for it and launch one fresh replacement. When the replacement fails too, record a `settle` that omits the seat.

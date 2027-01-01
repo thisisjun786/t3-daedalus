@@ -18,7 +18,7 @@ This repository adapts workflow concepts, skills, principles, playbooks, and scr
 - Source: https://github.com/cursor/plugins/tree/main/pstack
 - License: MIT
 - Copyright (c) 2026 Lauren Tan
-- Adapted for T3 Code into: `sharpen`, `reframe`, `why`, `teach`, `architect`, `tdd`, `figure-it-out`, `show-me-your-work`, `blast-radius`, `interrogate`, `benchmark-checklist`, `harden`, and `devkit` (25 engineering principles and 19 T3-adapted playbooks).
+- Adapted for T3 Code into: `sharpen`, `reframe`, `why`, `teach`, `architect`, `tdd`, `figure-it-out`, `show-me-your-work`, `blast-radius`, `interrogate`, `benchmark-checklist`, `harden`, `feature-qa` (the feature map and entry-proof workflow from `create-verification-skill` and `maintain-verification-skill`), and `devkit` (25 engineering principles and 19 T3-adapted playbooks).
 
 ## External dependencies (not vendored)
 

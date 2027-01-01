@@ -1,0 +1,4 @@
+interface:
+  display_name: "feature-qa"
+  short_description: "Map features and prove them through real product entries"
+  default_prompt: "Use $feature-qa to map the user-facing features of this repo and prove the affected ones through their real entry points."

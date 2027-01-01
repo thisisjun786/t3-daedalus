@@ -20,12 +20,12 @@ Eliminate dropped milestone cards, stale hand-maintained ledgers, missing `Door 
    - Always land `Wave 0` (constitutional ADR / `.design-map/` updates and stale issue cleanup) before dispatching tracks that depend on updated rules.
    - For each ready track, compile the launch brief with `daedalus goal brief <track-id>` (guarantees `Door / Playbook:` first line, 3-layer SSOT pointers, and zero private-path leaks) and launch via `swarm` Tier 2 PR team-lead sessions (pairing core merged units with trailing `harden` tracks per `swarm`).
    - After each PR confirms `MERGED` on GitHub, update the track's `pr` and `merged` fields in the private ledger and re-run `daedalus goal check` and `daedalus goal next --gh`.
-6. **Checkpoint drift audit:** At each phase boundary, and always before `--final`, hold merges and ledger edits, then Call the Skill tool with "drift-audit" (default 10 passes, raise it for a large milestone, for example 20). Act on the returned Drift Packet by section:
+6. **Checkpoint drift audit:** At each phase boundary, and always before `--final`, hold merges and ledger edits. When `.design-map/qa/config.json` exists, Call the Skill tool with "feature-qa" to run the full offline suite at that commit. Then Call the Skill tool with "drift-audit" (default 10 passes, raise it for a large milestone, for example 20). Act on the returned Drift Packet by section:
    - **Fix now (`unmet-or-defect`):** fix immediately in this session or a ready track.
    - **Adopt (`better-departure`):** adopt without asking, sync the map, ADR, and ledger, and report a short summary afterwards.
    - **Ask the user once (`intent-drift`):** collect everything into one confirmation while unrelated fixes continue.
    - **Not drift or unverified:** leave tracked and decision-backed items alone, and report unverified ones as open.
-7. **Final scoring & next re-dialogue:** When all tracks finish, run `daedalus goal check --final --gh` to prove every `do` card is `verified` with a real `main` commit, every `move` card moved, and every exit gate has verified proof. Present the midpoint report and open the next re-dialogue when requested.
+7. **Final scoring & next re-dialogue:** When all tracks finish and `.design-map/qa/config.json` exists, Call the Skill tool with "feature-qa" for the capped release run of `live` and `manual` core journeys, within a budget the user approved. Then run `daedalus goal check --final --gh` to prove every `do` card is `verified` with a real `main` commit, every `move` card moved, and every exit gate has verified proof. Present the midpoint report and open the next re-dialogue when requested.
 
 ## Rules
 
@@ -43,4 +43,5 @@ Before reporting a checkpoint or completion, confirm:
 1. `daedalus check` and `daedalus goal check` (plus `--final` at cycle end) exited `0` with observed output.
 2. Every launched track used a `daedalus goal brief` output with a valid `Door / Playbook:` header and zero private-leak errors.
 3. The latest phase boundary has a Drift Packet whose sections were each acted on, or the gap is stated.
-4. No private ledger or audit file, thread link, or local path was written inside the target git repository.
+4. In a QA-enabled repository, the full offline run (plus the release run at cycle end) is reported with its verdict counts, or the gap is stated.
+5. No private ledger or audit file, thread link, or local path was written inside the target git repository.
