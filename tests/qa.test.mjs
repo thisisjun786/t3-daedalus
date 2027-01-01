@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { buildBundle, buildSite } from '../src/build.mjs';
 import { checkDesignMap } from '../src/check.mjs';
 import { saveDraft } from '../src/drafts.mjs';
+import { REUSABLE_WORKFLOW_PIN } from '../src/init.mjs';
 import { createSigner, initQa } from '../src/qa-cli.mjs';
 import { computeDue, loadQa, parsePrior, renderQaMatrix, summarizeQa } from '../src/qa.mjs';
 import { DEFAULT_POLICY, loadDesignMap } from '../src/schema.mjs';
@@ -320,6 +321,84 @@ describe('qa init', () => {
     assert.equal(existsSync(join(root, 'keys')), false);
     assert.throws(() => createSigner(root, '../owner', { keyDir: temp() }), /kebab-case/);
   });
+});
+
+describe('qa init --with-ci', () => {
+  const OFFLINE = '.github/workflows/qa-offline.yml';
+  const PROOF_CI = '.github/workflows/qa-proof.yml';
+  const text = (root, path) => readFileSync(join(root, path), 'utf8');
+  const gate = `uses: thisisjun786/t3-daedalus/.github/workflows/reusable-qa-gate.yml@${REUSABLE_WORKFLOW_PIN} # v0.4.0`;
+  const installed = (tool) => spawnSync(tool, ['--version']).status === 0;
+
+  it('scaffolds both pinned callers, and only when asked', () => {
+    const plain = repo({ qa: false });
+    assert.equal(cli(['qa', 'init', '--dir', plain]).status, 0);
+    assert.equal(existsSync(join(plain, '.github')), false);
+
+    const root = repo({ qa: false });
+    const res = cli(['qa', 'init', '--with-ci', '--dir', root]);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /created: .*qa-offline\.yml, .*qa-proof\.yml/);
+    for (const [path, on, mode] of [[OFFLINE, 'pull_request', 'offline'], [PROOF_CI, 'pull_request_target', 'proof']]) {
+      const yaml = text(root, path);
+      assert.ok(yaml.includes(gate));
+      assert.match(yaml, new RegExp(`^on: ${on}(?: #.*)?$`, 'm'));
+      assert.match(yaml, new RegExp(`^      mode: ${mode}$`, 'm'));
+      assert.match(yaml, new RegExp(`^      design_map_ref: ${REUSABLE_WORKFLOW_PIN}$`, 'm'));
+      assert.match(yaml, /^permissions: \{\}$/m);
+      // The called workflow's offline job requests both, and GitHub refuses to start a caller that grants less.
+      assert.match(yaml, /^    permissions:\n      contents: read\n      actions: read/m);
+      assert.doesNotMatch(yaml, /: write|secrets|@main\b/);
+    }
+    assert.match(text(root, OFFLINE), /^  qa-offline:$[^]*^      lane: offline$/m);
+    assert.match(text(root, PROOF_CI), /# zizmor: ignore\[dangerous-triggers\]/);
+    assert.equal(issuesOf(root), '');
+  });
+
+  it('keeps existing workflows without --force, and never resets the contract', () => {
+    const root = repo();
+    const config = text(root, CONFIG);
+    write(root, OFFLINE, 'mine\n');
+    const kept = cli(['qa', 'init', '--with-ci', '--dir', root]);
+    assert.equal(kept.status, 0, kept.stderr);
+    assert.match(kept.stdout, /created: \.github\/workflows\/qa-proof\.yml\n/);
+    assert.match(kept.stdout, /skipped \(already exists\): .*qa-offline\.yml/);
+    assert.equal(text(root, OFFLINE), 'mine\n');
+
+    const forced = cli(['qa', 'init', '--with-ci', '--force', '--dir', root]);
+    assert.equal(forced.status, 0, forced.stderr);
+    assert.match(forced.stdout, /overwritten: .*qa-offline\.yml, .*qa-proof\.yml/);
+    assert.ok(text(root, OFFLINE).includes(gate));
+    assert.equal(text(root, CONFIG), config);
+  });
+
+  it('calls one offline job per CI lane that the contract declares', () => {
+    const root = repo({ qa: false });
+    initQa(root);
+    edit(root, CONFIG, (c) => { c.lanes = { smoke: c.lanes.offline, windows: c.lanes.offline, live: c.lanes.live }; });
+    initQa(root, { withCi: true });
+    assert.deepEqual(text(root, OFFLINE).match(/^      lane: .*$/gm), ['      lane: smoke', '      lane: windows']);
+
+    const signed = repo({ qa: false });
+    initQa(signed);
+    edit(signed, CONFIG, (c) => { delete c.lanes.offline; });
+    assert.deepEqual(initQa(signed, { withCi: true }).created, [PROOF_CI]);
+  });
+
+  it('rejects flag combinations that would be ignored', () => {
+    const root = repo();
+    assert.match(cli(['qa', 'init', '--force', '--dir', root]).stderr, /--force only applies to --with-ci/);
+    assert.match(cli(['qa', 'init', '--with-ci', '--signer', 'owner', '--dir', root]).stderr, /separately/);
+  });
+
+  const lint = (tool, args) => it(`generates YAML that passes ${tool}`, { skip: !installed(tool) && `${tool} is not installed` }, () => {
+    const root = repo({ qa: false });
+    initQa(root, { withCi: true });
+    const res = spawnSync(tool, [...args, join(root, OFFLINE), join(root, PROOF_CI)], { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+  });
+  lint('actionlint', []);
+  lint('zizmor', ['--offline', '--persona=regular', '--no-progress']);
 });
 
 describe('qa due selection', () => {

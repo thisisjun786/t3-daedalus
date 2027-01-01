@@ -89,8 +89,9 @@ Commands:
            Audit state lives outside git (default ~/.local/share/t3-workflow/audits/<project-id>/<loop-id>.json).
            Without --file, next, record and packet use the most recently opened loop.
 
-  qa       init [--dir <repo>] [--signer <id>]
+  qa       init [--with-ci [--force]] [--signer <id>] [--dir <repo>]
            Seed the opt-in QA contract in .design-map/qa/, or create an Ed25519 signing key outside git.
+           --with-ci also scaffolds the QA Offline and QA Proof caller workflows. --force overwrites those two only.
            due --base <ref> [--head <ref>] [--prior <file>] [--json] [--dir <repo>]
            Select the offline scenarios a change makes due. Fails on unreadable git state or a contract regression.
            matrix [--out <file>] [--dir <repo>]

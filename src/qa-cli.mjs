@@ -4,12 +4,14 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkLoadedDesignMap, probeGitRepo, runGit } from './check.mjs';
+import { REUSABLE_WORKFLOW_PIN } from './init.mjs';
 import { resolveOutsideGit } from './private-path.mjs';
 import { formatVerify, verifyExitCode, verifyQa } from './qa-proof.mjs';
 import { formatRun, runQa } from './qa-run.mjs';
 import {
   DEFAULT_RELEASE_CAP,
   QA_CONFIG_PATH,
+  QA_DIR,
   QA_FEATURES_DIR,
   QA_SLUG_RE,
   QA_VERSION,
@@ -24,8 +26,10 @@ import { DesignMapError, loadDesignMap, readJsonFile, writeFileAtomic } from './
 
 const USAGE = `Usage: daedalus qa <command> [options]
 
-  init    [--dir <repo>] [--signer <id>]
+  init    [--with-ci [--force]] [--signer <id>] [--dir <repo>]
           Seed .design-map/qa/ and grandfather the currently verified cards.
+          --with-ci also writes .github/workflows/qa-offline.yml and qa-proof.yml, keeping existing files.
+          --force lets --with-ci overwrite those two workflows. It never touches the QA contract.
           --signer creates an Ed25519 key outside git and prints its public half.
   due     --base <ref> [--head <ref>] [--prior <file>] [--json] [--strict] [--dir <repo>]
           Select the offline scenarios a change makes due. Exits 1 on a contract regression (always strict).
@@ -83,6 +87,55 @@ stdout  {"id":"sign-in.happy-path","outcome":"pass","exit":0,"observed":"Welcome
 A verified card needs at least one \`offline\` scenario and no open \`gap\`.
 `;
 
+const QA_GATE = `thisisjun786/t3-daedalus/.github/workflows/reusable-qa-gate.yml@${REUSABLE_WORKFLOW_PIN} # v0.4.0`;
+
+/** One job per CI lane, because offline mode runs exactly one lane. */
+function offlineWorkflow(lanes) {
+  return `name: QA Offline
+
+on: pull_request
+
+permissions: {}
+
+jobs:
+${lanes.map((lane) => `  qa-${lane}:
+    permissions:
+      contents: read
+      actions: read # Reads the previous QA report of this pull request.
+    uses: ${QA_GATE}
+    with:
+      mode: offline
+      design_map_ref: ${REUSABLE_WORKFLOW_PIN}
+      lane: ${lane}
+      # Uncomment when the lane needs the product installed or built first.
+      # setup_cmd: npm ci
+`).join('\n')}`;
+}
+
+function proofWorkflow() {
+  return `name: QA Proof
+
+# GitHub runs pull_request_target workflows from the default branch, so this check starts once this file is merged there
+# and a pull request cannot edit it. That is safe here because mode proof only reads git objects and signed receipts:
+# it never checks out or executes pull request code. Do not add jobs or steps that do.
+on: pull_request_target # zizmor: ignore[dangerous-triggers] mode proof never checks out or executes pull request code
+
+permissions: {}
+
+jobs:
+  qa-proof:
+    # GitHub checks the permissions of every job in the called workflow, including the offline job this call skips.
+    # Without actions: read the run fails at startup. The proof job itself only gets contents: read.
+    permissions:
+      contents: read
+      actions: read
+    uses: ${QA_GATE}
+    with:
+      mode: proof
+      design_map_ref: ${REUSABLE_WORKFLOW_PIN}
+`;
+}
+
 function help() {
   console.log(USAGE);
   return 0;
@@ -118,17 +171,19 @@ function loadValidMap(dir) {
   return loaded;
 }
 
-export function initQa(dir) {
+export function initQa(dir, { withCi = false, force = false } = {}) {
   const { root, map } = loadValidMap(dir);
   const created = [];
   const skipped = [];
-  const seed = (path, content) => {
-    if (existsSync(resolve(root, path))) {
+  const overwritten = [];
+  const seed = (path, content, { overwrite = false } = {}) => {
+    const existed = existsSync(resolve(root, path));
+    if (existed && !overwrite) {
       skipped.push(path);
       return;
     }
     writeFileAtomic(resolve(root, path), content);
-    created.push(path);
+    (existed ? overwritten : created).push(path);
   };
   const config = {
     version: QA_VERSION,
@@ -144,7 +199,14 @@ export function initQa(dir) {
   seed(QA_CONFIG_PATH, `${JSON.stringify(config, null, 2)}\n`);
   if (!existsSync(resolve(root, QA_FEATURES_DIR))) seed(`${QA_FEATURES_DIR}/README.md`, FEATURES_README);
   else skipped.push(QA_FEATURES_DIR);
-  return { root, created, skipped, grandfathered: created.includes(QA_CONFIG_PATH) ? config.grandfathered.length : null };
+  if (withCi) {
+    // An adopted contract may have renamed its lanes, and its IDs go into YAML, so read them back validated.
+    const { lanes } = loadValidQa(root, map).config;
+    const ciLanes = Object.keys(lanes).filter((id) => lanes[id].proof === 'ci');
+    if (ciLanes.length) seed('.github/workflows/qa-offline.yml', offlineWorkflow(ciLanes), { overwrite: force });
+    seed('.github/workflows/qa-proof.yml', proofWorkflow(), { overwrite: force });
+  }
+  return { root, created, skipped, overwritten, grandfathered: created.includes(QA_CONFIG_PATH) ? config.grandfathered.length : null };
 }
 
 export function createSigner(dir, signer, { keyDir = join(homedir(), '.config/daedalus/qa-keys') } = {}) {
@@ -177,8 +239,12 @@ export function createSigner(dir, signer, { keyDir = join(homedir(), '.config/da
 }
 
 function runInit(args) {
-  const flags = parse(args, { signer: { type: 'string' } }, 'init');
+  const flags = parse(args, { signer: { type: 'string' }, 'with-ci': { type: 'boolean' }, force: { type: 'boolean' } }, 'init');
   if (flags.help) return help();
+  if (flags.force && !flags['with-ci']) throw new DesignMapError('qa init: --force only applies to --with-ci', { code: 'USAGE' });
+  if (flags['with-ci'] && flags.signer !== undefined) {
+    throw new DesignMapError('qa init: run --with-ci and --signer separately', { code: 'USAGE' });
+  }
   if (flags.signer !== undefined) {
     const res = createSigner(flags.dir, flags.signer);
     console.error(`Private key (keep it secret) -> ${res.path}`);
@@ -186,9 +252,10 @@ function runInit(args) {
     console.log(JSON.stringify(res.signer, null, 2));
     return 0;
   }
-  const res = initQa(flags.dir);
-  console.log(res.created.length ? 'Initialized the QA contract' : 'QA contract already present');
+  const res = initQa(flags.dir, { withCi: flags['with-ci'], force: flags.force });
+  console.log(res.created.some((p) => p.startsWith(QA_DIR)) ? 'Initialized the QA contract' : 'QA contract already present');
   if (res.created.length) console.log(`  created: ${res.created.join(', ')}`);
+  if (res.overwritten.length) console.log(`  overwritten: ${res.overwritten.join(', ')}`);
   if (res.skipped.length) console.log(`  skipped (already exists): ${res.skipped.join(', ')}`);
   if (res.grandfathered !== null) console.log(`  grandfathered: ${res.grandfathered} verified cards (this list can only shrink)`);
   return 0;
