@@ -1,0 +1,4 @@
+interface:
+  display_name: "goal-ledger"
+  short_description: "Design-Map-gated milestone ledger and /goal wave driver"
+  default_prompt: "Use $goal-ledger to audit .design-map/, lock a validated goal ledger, and drive wave execution."

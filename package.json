@@ -1,0 +1,33 @@
+{
+  "name": "daedalus",
+  "version": "0.2.0",
+  "description": "Design Map, anti-shallow agent briefs, and a hardened goal ledger for multi-agent delivery.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "daedalus": "./bin/daedalus.mjs",
+    "ddl": "./bin/daedalus.mjs",
+    "design-map": "./bin/design-map.mjs"
+  },
+  "exports": {
+    ".": "./src/schema.mjs",
+    "./schema": "./src/schema.mjs",
+    "./check": "./src/check.mjs",
+    "./brief": "./src/brief.mjs",
+    "./build": "./src/build.mjs",
+    "./issue": "./src/issue.mjs",
+    "./init": "./src/init.mjs",
+    "./projects": "./src/projects.mjs",
+    "./server": "./src/server.mjs",
+    "./ci-kit": "./src/ci-kit.mjs",
+    "./goal": "./src/goal.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node scripts/gates/check.cjs",
+    "check:all": "npm run check && npm test"
+  }
+}

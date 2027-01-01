@@ -1,0 +1,309 @@
+name: Reusable Automated Review Gate
+
+on:
+  workflow_call:
+    inputs:
+      design_map_ref:
+        description: Optional git ref or commit SHA of thisisjun786/daedalus
+        type: string
+        required: false
+        default: ''
+      skip_label:
+        description: Pull request label that bypasses the automated review gate
+        type: string
+        required: false
+        default: 'skip-review-gate'
+      timeout_seconds:
+        description: Maximum seconds to wait for automated review to complete
+        type: number
+        required: false
+        default: 600
+      poll_interval_seconds:
+        description: Seconds between polling checks while automated review is pending
+        type: number
+        required: false
+        default: 15
+      bot_login:
+        description: GitHub login of the automated review bot
+        type: string
+        required: false
+        default: 'chatgpt-codex-connector[bot]'
+
+permissions: {}
+
+jobs:
+  automated-review:
+    name: Automated review
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Checkout design-map toolkit
+        if: github.repository == 'thisisjun786/daedalus'
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare design-map toolkit
+        id: kit
+        shell: bash
+        env:
+          CURRENT_REPO: ${{ github.repository }}
+          REQUESTED_REF: ${{ inputs.design_map_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CURRENT_REPO" = "thisisjun786/daedalus" ]; then
+            echo "kit_dir=${GITHUB_WORKSPACE}" >> "$GITHUB_OUTPUT"
+            echo "resolved_ref=local" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # GITHUB_WORKFLOW_REF identifies the caller workflow (e.g. refs/pull/<n>/merge),
+          # never the called reusable workflow, so default to main unless pinned via design_map_ref.
+          REF="${REQUESTED_REF:-main}"
+
+          KIT_DIR="${RUNNER_TEMP}/design-map-kit"
+          rm -rf "$KIT_DIR"
+          mkdir -p "$KIT_DIR"
+          git -C "$KIT_DIR" init -q
+          git -C "$KIT_DIR" remote add origin "https://github.com/thisisjun786/daedalus.git"
+          git -C "$KIT_DIR" fetch --depth 1 origin "$REF"
+          git -C "$KIT_DIR" checkout -q FETCH_HEAD
+
+          echo "kit_dir=${KIT_DIR}" >> "$GITHUB_OUTPUT"
+          echo "resolved_ref=${REF}" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for automated review and thread resolution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIT_DIR: ${{ steps.kit.outputs.kit_dir }}
+          EVENT_NAME: ${{ github.event_name }}
+          CURRENT_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          SKIP_LABEL: ${{ inputs.skip_label }}
+          TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
+          POLL_INTERVAL_SECONDS: ${{ inputs.poll_interval_seconds }}
+          BOT_LOGIN: ${{ inputs.bot_login }}
+        run: |
+          set -euo pipefail
+
+          write_summary() {
+            local status="$1"
+            local sha="$2"
+            local reason="$3"
+            local elapsed="$4"
+            local comment_url="${5:-}"
+            local short_sha="${sha:0:7}"
+            if [ -z "$short_sha" ]; then
+              short_sha="n/a"
+            fi
+            local safe_reason="${reason//|/\\|}"
+            safe_reason="${safe_reason//$'\r'/}"
+            safe_reason="${safe_reason//$'\n'/ }"
+
+            {
+              echo "### Automated Review"
+              echo ""
+              echo "| Status | Commit | Reason | Elapsed |"
+              echo "| --- | --- | --- | --- |"
+              echo "| **${status}** | \`${short_sha}\` | ${safe_reason} | \`${elapsed}s\` |"
+              if [[ "$comment_url" == https://* ]]; then
+                echo ""
+                echo "[View review status comment](${comment_url})"
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Automated review gate only runs on pull_request events (got '${EVENT_NAME}'); skipping."
+            write_summary "SKIPPED" "" "Non-pull_request event (${EVENT_NAME}); review gate skipped." "0"
+            exit 0
+          fi
+
+          if ! [[ "$TIMEOUT_SECONDS" =~ ^[0-9]+$ ]]; then
+            echo "Invalid timeout_seconds '${TIMEOUT_SECONDS}': expected a non-negative integer." >&2
+            exit 1
+          fi
+          if ! [[ "$POLL_INTERVAL_SECONDS" =~ ^[0-9]+$ ]] || [ "$POLL_INTERVAL_SECONDS" -lt 1 ]; then
+            echo "Invalid poll_interval_seconds '${POLL_INTERVAL_SECONDS}': expected a positive integer." >&2
+            exit 1
+          fi
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || [ "$PR_NUMBER" -lt 1 ]; then
+            echo "Missing or invalid pull request number '${PR_NUMBER}'." >&2
+            exit 1
+          fi
+
+          OWNER="${CURRENT_REPO%%/*}"
+          REPO="${CURRENT_REPO#*/}"
+          COMMENTS_FILE="${RUNNER_TEMP}/review-gate-comments.json"
+          PAYLOAD_FILE="${RUNNER_TEMP}/review-gate-input.json"
+
+          read -r -d '' GQL_QUERY <<'GRAPHQL' || true
+          query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                isDraft
+                headRefOid
+                labels(first: 100) {
+                  nodes {
+                    name
+                  }
+                }
+                reviewThreads(first: 100, after: $cursor) {
+                  nodes {
+                    isResolved
+                  }
+                  pageInfo {
+                    hasNextPage
+                    endCursor
+                  }
+                }
+              }
+            }
+          }
+          GRAPHQL
+
+          START_TS="$(date +%s)"
+          LAST_REASON="Waiting for automated review."
+          LAST_SHA="$PR_HEAD_SHA"
+          LAST_COMMENT_URL=""
+
+          while true; do
+            gh api --paginate --slurp "repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" \
+              | jq '[.[] | if type == "array" then .[] else . end]' > "$COMMENTS_FILE"
+
+            CURSOR=""
+            UNRESOLVED_THREADS=0
+            PR_IS_DRAFT="false"
+            PR_LABELS_JSON="[]"
+            CURRENT_HEAD_SHA="$PR_HEAD_SHA"
+            PAGE=0
+
+            while [ "$PAGE" -lt 10 ]; do
+              PAGE=$((PAGE + 1))
+              gql_args=(
+                api graphql
+                -f "query=${GQL_QUERY}"
+                -f "owner=${OWNER}"
+                -f "repo=${REPO}"
+                -F "number=${PR_NUMBER}"
+              )
+              if [ -n "$CURSOR" ]; then
+                gql_args+=(-f "cursor=${CURSOR}")
+              fi
+
+              GQL_RES="$(gh "${gql_args[@]}")"
+              if printf '%s' "$GQL_RES" | jq -e '(.errors // [] | length) > 0 or .data.repository.pullRequest == null' >/dev/null; then
+                echo "Failed to query pull request metadata via GraphQL." >&2
+                printf '%s\n' "$GQL_RES" >&2
+                exit 1
+              fi
+
+              if [ "$PAGE" -eq 1 ]; then
+                PR_IS_DRAFT="$(printf '%s' "$GQL_RES" | jq -r '.data.repository.pullRequest.isDraft // false')"
+                GQL_HEAD_SHA="$(printf '%s' "$GQL_RES" | jq -r '.data.repository.pullRequest.headRefOid // empty')"
+                if [ -n "$GQL_HEAD_SHA" ]; then
+                  CURRENT_HEAD_SHA="$GQL_HEAD_SHA"
+                fi
+                PR_LABELS_JSON="$(printf '%s' "$GQL_RES" | jq -c '[.data.repository.pullRequest.labels.nodes[]?.name]')"
+              fi
+
+              PAGE_UNRESOLVED="$(printf '%s' "$GQL_RES" | jq '[.data.repository.pullRequest.reviewThreads.nodes[]? | select(.isResolved == false)] | length')"
+              UNRESOLVED_THREADS=$((UNRESOLVED_THREADS + PAGE_UNRESOLVED))
+
+              HAS_NEXT="$(printf '%s' "$GQL_RES" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage // false')"
+              if [ "$HAS_NEXT" != "true" ]; then
+                break
+              fi
+              CURSOR="$(printf '%s' "$GQL_RES" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor // empty')"
+              if [ -z "$CURSOR" ]; then
+                break
+              fi
+            done
+
+            jq -n \
+              --arg headSha "$CURRENT_HEAD_SHA" \
+              --argjson labels "$PR_LABELS_JSON" \
+              --arg skipLabel "$SKIP_LABEL" \
+              --argjson isDraft "$PR_IS_DRAFT" \
+              --arg headRef "$PR_HEAD_REF" \
+              --arg authorLogin "$PR_AUTHOR" \
+              --arg headRepo "$PR_HEAD_REPO" \
+              --arg currentRepo "$CURRENT_REPO" \
+              --slurpfile issueComments "$COMMENTS_FILE" \
+              --argjson unresolvedThreads "$UNRESOLVED_THREADS" \
+              --arg botLogin "$BOT_LOGIN" \
+              '{
+                headSha: $headSha,
+                labels: $labels,
+                skipLabel: $skipLabel,
+                isDraft: $isDraft,
+                headRef: $headRef,
+                authorLogin: $authorLogin,
+                isSameRepo: ($headRepo == $currentRepo),
+                issueComments: ($issueComments[0] // []),
+                unresolvedThreads: $unresolvedThreads,
+                botLogin: $botLogin
+              }' > "$PAYLOAD_FILE"
+
+            set +e
+            RESULT_JSON="$(node "${KIT_DIR}/src/ci-kit.mjs" review-gate < "$PAYLOAD_FILE")"
+            RC=$?
+            set -e
+
+            ELAPSED=$(( $(date +%s) - START_TS ))
+            LAST_SHA="$CURRENT_HEAD_SHA"
+
+            if printf '%s' "$RESULT_JSON" | jq -e 'type == "object" and has("state") and has("reason")' >/dev/null 2>&1; then
+              STATE="$(printf '%s' "$RESULT_JSON" | jq -r '.state')"
+              REASON="$(printf '%s' "$RESULT_JSON" | jq -r '.reason')"
+              COMMENT_URL="$(printf '%s' "$RESULT_JSON" | jq -r '.reviewState.commentUrl // empty')"
+            else
+              STATE="fail"
+              REASON="review-gate evaluator failed unexpectedly (exit ${RC})."
+              COMMENT_URL=""
+            fi
+
+            LAST_REASON="$REASON"
+            LAST_COMMENT_URL="$COMMENT_URL"
+            echo "[${ELAPSED}s/${TIMEOUT_SECONDS}s] state=${STATE}: ${REASON}"
+
+            if [ "$RC" -eq 0 ]; then
+              write_summary "PASS" "$LAST_SHA" "$LAST_REASON" "$ELAPSED" "$LAST_COMMENT_URL"
+              exit 0
+            fi
+
+            if [ "$RC" -ne 2 ]; then
+              write_summary "FAIL" "$LAST_SHA" "$LAST_REASON" "$ELAPSED" "$LAST_COMMENT_URL"
+              echo "Automated review gate failed: ${LAST_REASON}" >&2
+              echo "Resolve remaining review threads, re-run this check, or apply the '${SKIP_LABEL}' label." >&2
+              exit 1
+            fi
+
+            if [ "$ELAPSED" -ge "$TIMEOUT_SECONDS" ]; then
+              TIMEOUT_MSG="Timed out after ${ELAPSED}s waiting for automated review (${LAST_REASON})."
+              write_summary "FAIL" "$LAST_SHA" "$TIMEOUT_MSG" "$ELAPSED" "$LAST_COMMENT_URL"
+              echo "${TIMEOUT_MSG}" >&2
+              echo "Resolve remaining review threads, re-run this check, or apply the '${SKIP_LABEL}' label." >&2
+              exit 1
+            fi
+
+            REMAINING=$(( TIMEOUT_SECONDS - ELAPSED ))
+            SLEEP_FOR="$POLL_INTERVAL_SECONDS"
+            if [ "$SLEEP_FOR" -gt "$REMAINING" ]; then
+              SLEEP_FOR="$REMAINING"
+            fi
+            sleep "$SLEEP_FOR"
+          done

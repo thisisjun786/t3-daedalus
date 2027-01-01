@@ -1,0 +1,95 @@
+# daedalus
+
+**The blueprint and wings for Icarus.**
+
+`daedalus` is the unified, zero-dependency engineering harness combining:
+1. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, `design-map` compat alias) — strict `.design-map/` drift & git-commit proof checker, hardened milestone `goal` ledger engine, anti-shallow brief compiler, self-hosted 2-tab multi-project web hub, and 6 SHA-pinned reusable GitHub Actions workflows.
+2. **40 Cross-Runtime Agent Skills** — 4 cognitive entry doors (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena) routing **36 shared primitives** adapted from **xQc prompting loops**, **Paperthin verification skills**, and **Lauren Tan's pstack engineering kit** (25 principles + 19 T3-adapted playbooks), plus `harden` and Design-Map-gated `goal-ledger`.
+
+## Architecture
+
+```text
+daedalus/
+├── bin/               daedalus.mjs · design-map.mjs (compat shim)
+├── src/               Zero-dep Node >=22 ESM engine (schema, check, goal, brief, build, issue, hub, ci-kit)
+├── tests/             Node built-in test runner (`npm test`)
+├── skills/
+│   ├── doors/         fw · fu · fg · fc (4 entry points, supporting sw and vs suffixes)
+│   └── primitives/    36 shared skills in an acyclic DAG (including devkit, harden, goal-ledger)
+├── scripts/gates/     Strict skill & repo contract gate (`npm run check`)
+├── .github/workflows/ Reusable CI kit (6 hardened workflows) + repo CI
+├── deploy/            Hardened non-root Docker hub & systemd auto-sync scripts
+└── install.sh         Installs all 40 skills across local runtimes (+ optional CLI symlinks)
+```
+
+## Quick Start
+
+```sh
+# 1. Verify all 40 skills + run full Node test suite
+npm run check && npm test
+
+# 2. Install all 40 skills across local runtimes (and link daedalus/ddl/design-map into ~/.local/bin)
+./install.sh --with-cli
+
+# 3. Initialize & validate a repository's Design Map
+daedalus init
+daedalus check
+
+# 4. Run a Design-Map-gated milestone Goal Ledger (ledger always stored OUTSIDE git)
+daedalus goal init --milestone first-release
+# Edit the generated ledger file outside git to classify each card (do | move | external) and define tracks
+daedalus goal check --gh
+daedalus goal next --gh
+daedalus goal brief <track-id>
+daedalus goal check --final --gh
+```
+
+## The 4 Doors (`skills/doors/`)
+
+| Door | Suffixes | Role | Read-only |
+| :--- | :--- | :--- | :---: |
+| **[fw](skills/doors/fw/SKILL.md)** | `fwsw`, `fwvs` | Inspect real source and explain how or why plainly | Yes |
+| **[fu](skills/doors/fu/SKILL.md)** | `fusw`, `fuvs` | Decode messy slop, sharpen depth, and lock specs or milestone ledgers | Yes |
+| **[fg](skills/doors/fg/SKILL.md)** | `fgsw`, `fgvs` | Cook, apply devkit playbooks, swarm across T3 models, harden, verify delivery | |
+| **[fc](skills/doors/fc/SKILL.md)** | `fcsw`, `fcvs` | Verify real artifacts, interrogate with repros, run blunt verdicts | Yes |
+
+## The 36 Shared Primitives (`skills/primitives/`)
+
+- **Swarm, Arena & Milestone Orchestration:** [`swarm`](skills/primitives/swarm/SKILL.md), [`goal-ledger`](skills/primitives/goal-ledger/SKILL.md) (Design-Map-gated milestone cycle & `/goal` wave driver; refuses to run without `.design-map/`), [`fre`](skills/primitives/fre/SKILL.md) (reverse engineering on the uncensored lane via externally installed REA `reverse-engineer-anything`), [`arena`](skills/primitives/arena/SKILL.md)
+- **Engineering Devkit & Hardening:** [`devkit`](skills/primitives/devkit/SKILL.md) ([25 principles](skills/primitives/devkit/references/principles.md) + [19 T3 playbooks](skills/primitives/devkit/references/playbooks.md)), [`harden`](skills/primitives/harden/SKILL.md) (profiled speedup, safe code deletion, past bug fixes -> property tests, implicit invariants + concurrency/TOCTOU self-attack, prose-to-code enforcement), [`architect`](skills/primitives/architect/SKILL.md), [`tdd`](skills/primitives/tdd/SKILL.md), [`figure-it-out`](skills/primitives/figure-it-out/SKILL.md), [`show-me-your-work`](skills/primitives/show-me-your-work/SKILL.md)
+- **Intent, Framing & Scope:** [`decode`](skills/primitives/decode/SKILL.md), [`sharpen`](skills/primitives/sharpen/SKILL.md), [`reframe`](skills/primitives/reframe/SKILL.md), [`readback`](skills/primitives/readback/SKILL.md), [`aim`](skills/primitives/aim/SKILL.md), [`trim`](skills/primitives/trim/SKILL.md)
+- **Build, Clean & Learn:** [`cook`](skills/primitives/cook/SKILL.md), [`fullsend`](skills/primitives/fullsend/SKILL.md), [`clean-v0`](skills/primitives/clean-v0/SKILL.md), [`debloat`](skills/primitives/debloat/SKILL.md), [`backprop`](skills/primitives/backprop/SKILL.md)
+- **Investigate, Verify & Critique:** [`why`](skills/primitives/why/SKILL.md), [`teach`](skills/primitives/teach/SKILL.md), [`factcheck`](skills/primitives/factcheck/SKILL.md), [`multiview`](skills/primitives/multiview/SKILL.md), [`blast-radius`](skills/primitives/blast-radius/SKILL.md), [`interrogate`](skills/primitives/interrogate/SKILL.md), [`benchmark-checklist`](skills/primitives/benchmark-checklist/SKILL.md), [`verdict`](skills/primitives/verdict/SKILL.md), [`aura`](skills/primitives/aura/SKILL.md), [`narrate`](skills/primitives/narrate/SKILL.md), [`redteam`](skills/primitives/redteam/SKILL.md), [`coldread`](skills/primitives/coldread/SKILL.md), [`demock`](skills/primitives/demock/SKILL.md), [`evalcheck`](skills/primitives/evalcheck/SKILL.md), [`adjudicate`](skills/primitives/adjudicate/SKILL.md)
+
+## CLI Reference (`daedalus` / `ddl` / `design-map`)
+
+```text
+daedalus init     [--dir <path>] [--name <name>] [--repo <owner/repo>] [--workspace cargo|npm|none] [--force]
+daedalus check    [--dir <path>] [--check-doc] [--doc <path>]
+daedalus brief    [id] [--dir <path>] [--list] [--agent | --issue]
+daedalus issue    open <id> [--dir <path>] [--dry-run] [--doc <path>] [--title <title>] [--milestone <title>]
+daedalus build    [--dir <path>] [--out <dir>] [--write-doc] [--doc <path>]
+daedalus goal     init --milestone <id> [--dir <path>] [--ledger <path>] [--force]
+daedalus goal     check [--dir <path>] [--ledger <path>] [--final] [--gh]
+daedalus goal     next [--dir <path>] [--ledger <path>] [--gh] [--json]
+daedalus goal     brief <track-id> [--dir <path>] [--ledger <path>] [--blocklist <path>]
+daedalus project  add|list|remove ... [--data <dir>]
+daedalus draft    push|clear --hub <url> --project <id> [--dir <repo>]
+daedalus serve    [--data <dir>] [--host 127.0.0.1] [--port 8796]
+```
+
+## Reusable CI Kit
+
+All 6 hardened reusable GitHub Actions workflows live under `.github/workflows/` (`reusable-lint-workflows.yml`, `reusable-design-map.yml`, `reusable-verify-card.yml`, `reusable-review-gate.yml`, `reusable-scope-canary.yml`, `reusable-auto-revert.yml`) and are pinned to 40-char commit SHAs with `permissions: {}` and `persist-credentials: false`.
+
+## Always-On Global Rules per Runtime
+
+`rules/AGENTS.md` holds the always-on rules template:
+- **Claude Code:** `~/.claude/CLAUDE.md`
+- **Codex:** `~/.codex/AGENTS.md`
+- **Antigravity (Gemini):** Global plugin at `~/.gemini/config/plugins/<plugin-name>/{plugin.json,rules/AGENTS.md}` registered in T3's `plugins.json`.
+- **Cursor / Grok Build:** `~/.cursor/rules/work-guidelines.mdc` (`alwaysApply: true`).
+
+## Credits & License
+
+MIT. Adapted from [`lucifertrj/xqcstack`](https://github.com/lucifertrj/xqcstack) (MIT), [`LilMGenius/paperthin`](https://github.com/LilMGenius/paperthin) (MIT), and Lauren Tan's [`cursor/plugins/pstack`](https://github.com/cursor/plugins/tree/main/pstack) (MIT). The `fre` primitive depends on the externally installed [`morluto/rea`](https://github.com/morluto/rea) skill (MIT, not vendored here). See [NOTICE](./NOTICE) and [LICENSE](./LICENSE).

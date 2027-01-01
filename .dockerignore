@@ -1,0 +1,12 @@
+.git
+.gitignore
+node_modules
+dist
+data
+repos
+tests
+deploy
+README.md
+compose.yaml
+Dockerfile
+.DS_Store

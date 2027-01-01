@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  lint-workflows:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-lint-workflows.yml
+
+  test:
+    name: Test & Skill Gate (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run skill and repository contract gate
+        run: npm run check
+
+      - name: Run unit and integration tests
+        run: npm test
+
+      - name: Validate shell script syntax
+        run: |
+          for f in install.sh deploy/install-core.sh deploy/sync-repos.sh; do
+            bash -n "$f"
+          done
+
+      - name: Smoke-test CLI help
+        run: |
+          node bin/daedalus.mjs --help
+          node bin/design-map.mjs --help
+
+  verify-card:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/reusable-verify-card.yml
+    with:
+      design_map_check: false
+      irreversible_prefixes: |
+        .github/workflows/
+        src/schema.mjs
+        src/goal.mjs
+        compose.yaml
+        Dockerfile
+      post_pr_comment: true

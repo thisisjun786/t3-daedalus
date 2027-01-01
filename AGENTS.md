@@ -1,0 +1,56 @@
+# daedalus Authoring Guide
+
+`daedalus` is the unified engineering harness for the Psyche ecosystem (destined to live inside **Larnax**). It combines:
+1. **Four cognitive entry doors** (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena suffixes) routing **36 shared, door-agnostic primitives** (40 skills total, including `devkit` with 25 principles + 19 T3 playbooks, `harden`, and `goal-ledger`).
+2. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, and `design-map` compatibility alias — zero-dependency Node.js `>=22` ESM): drift checker, real git commit proof verification, anti-shallow brief compiler, hardened `goal` ledger engine, self-hosted multi-project web hub, and reusable GitHub Actions CI kit.
+
+## Layout
+
+```text
+bin/              CLI entrypoints (daedalus.mjs, design-map.mjs compatibility shim)
+src/              Zero-dep Node >=22 ESM engine (schema, check, goal, brief, build, issue, hub, ci-kit)
+tests/            Node test suite (`npm test`)
+skills/
+├── doors/        4 cognitive entry points (fw, fu, fg, fc)
+└── primitives/   36 shared skills callable by any door in an acyclic DAG (including devkit with 25 principles + 19 playbooks, harden, goal-ledger)
+scripts/gates/    Repository & skill contract gate (`npm run check`)
+.github/workflows/ Reusable CI kit + repository CI
+deploy/           Hardened Docker & auto-sync scripts for the multi-project hub
+rules/            Always-on global rules template
+```
+
+Every skill directory contains:
+- `SKILL.md`
+- `agents/openai.yaml`
+- Optional `references/` and `scripts/` local to that skill only (never `../` links into another skill).
+
+## SKILL.md Format
+
+```markdown
+---
+name: <kebab-name>
+description: "<quoted single string, <= 800 chars, no angle brackets>"
+# disable-model-invocation: true   (only for user-invoked skills)
+---
+
+<one line: what the skill does>
+
+## Goal
+## Workflow
+## Rules
+## Verification
+```
+
+Rules enforced by `npm run check` and `npm test`:
+1. Frontmatter parses safely across YAML 1.1 (Codex) and YAML 1.2 (Claude): always quote `description`, never use `<` or `>`, and use only allowed keys (`name`, `description`, `license`, `allowed-tools`, `metadata`, `disable-model-invocation`).
+2. `name` matches the directory name (kebab-case, <= 64 chars) and is unique across all groups.
+3. Model-invoked descriptions state when to use the skill within the first 150 characters (`WHEN_WINDOW`).
+4. Every skill ships `agents/openai.yaml` with `display_name === name`, `short_description` of 25 to 64 characters, `default_prompt` containing `$<name>`, and `policy.allow_implicit_invocation: false` paired 1:1 with `disable-model-invocation: true`.
+5. Every `SKILL.md` contains `## Goal`, `## Workflow`, `## Rules`, and `## Verification`, with no `../` links, no `[TODO:` placeholders, and no em dashes.
+6. Calls across `## Workflow` form an acyclic graph and never target a user-invoked skill or an unshipped skill.
+7. Skills may depend on externally installed skills declared in frontmatter as `metadata: "requires=<kebab-name>"` (for example `fre` requires REA's `reverse-engineer-anything`).
+8. Public-repo hygiene: never commit private hostnames, local paths, `t3-thread://` links, or private goal ledgers inside git repositories.
+
+## Attribution
+
+Keep upstream MIT credits accurate in [NOTICE](./NOTICE). Never strip attribution when adapting upstream skills, principles, playbooks, or scripts.

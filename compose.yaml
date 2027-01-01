@@ -1,0 +1,27 @@
+name: design-map
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "3" }
+
+services:
+  app:
+    <<: *hardening
+    build: .
+    image: design-map:local
+    container_name: design-map
+    environment:
+      PORT: "8796"
+      DESIGN_MAP_DATA: /data
+    ports:
+      - "127.0.0.1:${PORT:-8796}:8796"
+    volumes:
+      - ${DATA_PATH:-./data}:/data
+      - ${REPOS_PATH:-./repos}:/repos:ro
+    tmpfs:
+      - /tmp

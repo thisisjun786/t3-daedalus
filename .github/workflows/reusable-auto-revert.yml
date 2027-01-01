@@ -1,0 +1,303 @@
+name: Reusable Auto Revert
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        description: Failed workflow run ID
+        type: string
+        required: true
+      head_sha:
+        description: Head commit SHA of the failed workflow run
+        type: string
+        required: true
+      run_attempt:
+        description: Attempt number of the failed workflow run
+        type: number
+        required: true
+      base_branch:
+        description: Default branch name to protect
+        type: string
+        required: false
+        default: 'main'
+      design_map_ref:
+        description: Optional git ref or commit SHA of thisisjun786/daedalus
+        type: string
+        required: false
+        default: ''
+    secrets:
+      GH_PAT:
+        description: Optional PAT with contents/pull-requests write to open auto-merging revert PRs
+        required: false
+
+permissions: {}
+
+jobs:
+  auto-revert:
+    name: Auto Revert Gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Prepare design-map toolkit
+        id: kit
+        shell: bash
+        env:
+          CURRENT_REPO: ${{ github.repository }}
+          REQUESTED_REF: ${{ inputs.design_map_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CURRENT_REPO" = "thisisjun786/daedalus" ]; then
+            echo "kit_dir=${GITHUB_WORKSPACE}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # GITHUB_WORKFLOW_REF identifies the caller workflow (e.g. refs/pull/<n>/merge),
+          # never the called reusable workflow, so default to main unless pinned via design_map_ref.
+          REF="${REQUESTED_REF:-main}"
+
+          KIT_DIR="${RUNNER_TEMP}/design-map-kit"
+          rm -rf "$KIT_DIR"
+          mkdir -p "$KIT_DIR"
+          git -C "$KIT_DIR" init -q
+          git -C "$KIT_DIR" remote add origin "https://github.com/thisisjun786/daedalus.git"
+          git -C "$KIT_DIR" fetch --depth 1 origin "$REF"
+          git -C "$KIT_DIR" checkout -q FETCH_HEAD
+
+          echo "kit_dir=${KIT_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate 2-attempt repeat-failure gate
+        id: judge
+        shell: bash
+        env:
+          KIT_DIR: ${{ steps.kit.outputs.kit_dir }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="$(printf '%s' "$HEAD_SHA" | cut -c1-8)"
+          BRANCH_NAME="auto-revert/${SHORT_SHA}"
+
+          COMMIT_MSG="$(git log -1 --format=%B "$HEAD_SHA" 2>/dev/null || true)"
+          IS_REVERT="false"
+          if grep -Eq '^(Revert "|This reverts commit |revert: auto-revert )' <<< "$COMMIT_MSG"; then
+            IS_REVERT="true"
+          fi
+
+          HAS_EXISTING_REVERT="false"
+          EXISTING_PRS="$(gh pr list --repo "$REPO" --state all --head "$BRANCH_NAME" --json number --jq 'length' 2>/dev/null || echo 0)"
+          REVERT_LOG="$(git log "origin/${BASE_BRANCH}" -n 20 --grep="This reverts commit ${HEAD_SHA}" --format=%H 2>/dev/null || true)"
+          if [ "${EXISTING_PRS:-0}" -gt 0 ] || [ -n "$REVERT_LOG" ]; then
+            HAS_EXISTING_REVERT="true"
+          fi
+
+          RUN_META="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}")"
+          WORKFLOW_ID="$(printf '%s' "$RUN_META" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.workflow_id || '');")"
+          RUN_NUM="$(printf '%s' "$RUN_META" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.run_number || 0);")"
+          RUN_URL="$(printf '%s' "$RUN_META" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.html_url || '');")"
+
+          HAS_PENDING_ANCESTOR="false"
+          if [ -n "$WORKFLOW_ID" ]; then
+            RECENT_RUNS="$(gh api "repos/${REPO}/actions/workflows/${WORKFLOW_ID}/runs?branch=${BASE_BRANCH}&per_page=20")"
+            HAS_PENDING_ANCESTOR="$(printf '%s' "$RECENT_RUNS" | RUN_NUM="$RUN_NUM" node -e "
+              const d = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+              const cur = Number(process.env.RUN_NUM || 0);
+              const active = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
+              const found = (d.workflow_runs || []).some((r) => Number(r.run_number) < cur && active.has(r.status));
+              console.log(found ? 'true' : 'false');
+            ")"
+          fi
+
+          ATTEMPT1_JOBS_JSON="$(gh api --paginate --slurp "repos/${REPO}/actions/runs/${RUN_ID}/attempts/1/jobs?per_page=100" 2>/dev/null || echo '[{"jobs":[]}]')"
+          ATTEMPT2_JOBS_JSON='[{"jobs":[]}]'
+          if [ "$RUN_ATTEMPT" -ge 2 ]; then
+            ATTEMPT2_JOBS_JSON="$(gh api --paginate --slurp "repos/${REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" 2>/dev/null || echo '[{"jobs":[]}]')"
+          fi
+
+          INPUT_JSON="${RUNNER_TEMP}/judge-input.json"
+          ATTEMPT1_JOBS_JSON="$ATTEMPT1_JOBS_JSON" \
+          ATTEMPT2_JOBS_JSON="$ATTEMPT2_JOBS_JSON" \
+          RUN_ATTEMPT="$RUN_ATTEMPT" \
+          IS_REVERT="$IS_REVERT" \
+          HAS_EXISTING_REVERT="$HAS_EXISTING_REVERT" \
+          HAS_PENDING_ANCESTOR="$HAS_PENDING_ANCESTOR" \
+          INPUT_JSON="$INPUT_JSON" \
+          node -e "
+            const fs = require('node:fs');
+            function failedNames(raw) {
+              const parsed = JSON.parse(raw || '[]');
+              const pages = Array.isArray(parsed) ? parsed : [parsed];
+              const failed = [];
+              for (const page of pages) {
+                for (const job of page.jobs || []) {
+                  if (job.conclusion === 'failure' || job.conclusion === 'timed_out') {
+                    failed.push(job.name);
+                  }
+                }
+              }
+              return failed;
+            }
+            const payload = {
+              attempt: Number(process.env.RUN_ATTEMPT),
+              failedJobsAttempt1: failedNames(process.env.ATTEMPT1_JOBS_JSON),
+              failedJobsAttempt2: failedNames(process.env.ATTEMPT2_JOBS_JSON),
+              isRevertCommit: process.env.IS_REVERT === 'true',
+              hasExistingRevert: process.env.HAS_EXISTING_REVERT === 'true',
+              hasPendingAncestor: process.env.HAS_PENDING_ANCESTOR === 'true',
+            };
+            fs.writeFileSync(process.env.INPUT_JSON, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+          "
+
+          DECISION_JSON="$(node "${KIT_DIR}/src/ci-kit.mjs" judge-revert --input "$INPUT_JSON")"
+          printf '%s\n' "$DECISION_JSON"
+
+          ACTION="$(printf '%s' "$DECISION_JSON" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.action);")"
+          REASON="$(printf '%s' "$DECISION_JSON" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.reason);")"
+          REPEATED_JOBS="$(printf '%s' "$DECISION_JSON" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log((d.repeatedJobs || []).join(', '));")"
+
+          {
+            echo "action=${ACTION}"
+            echo "reason=${REASON}"
+            echo "repeated_jobs=${REPEATED_JOBS}"
+            echo "short_sha=${SHORT_SHA}"
+            echo "run_url=${RUN_URL}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Auto Revert Gate"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Commit | \`${SHORT_SHA}\` |"
+            echo "| Attempt | ${RUN_ATTEMPT} |"
+            echo "| Decision | **${ACTION}** |"
+            echo "| Reason | ${REASON} |"
+            if [ -n "$REPEATED_JOBS" ]; then
+              echo "| Repeated failed jobs | ${REPEATED_JOBS} |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rerun failed jobs once (attempt 1)
+        if: steps.judge.outputs.action == 'rerun-failed'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/rerun-failed-jobs"
+          echo "Triggered single retry of failed jobs for run ${RUN_ID}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Execute auto-revert PR or open manual-repair issue
+        if: steps.judge.outputs.action == 'revert'
+        shell: bash
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          SHORT_SHA: ${{ steps.judge.outputs.short_sha }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          RUN_URL: ${{ steps.judge.outputs.run_url }}
+          REPEATED_JOBS: ${{ steps.judge.outputs.repeated_jobs }}
+        run: |
+          set -euo pipefail
+          MARKER="<!-- design-map-auto-revert:${HEAD_SHA} -->"
+          BRANCH_NAME="auto-revert/${SHORT_SHA}"
+
+          open_manual_issue() {
+            local why="$1"
+            local existing
+            existing="$(gh issue list --repo "$REPO" --state open --search "${MARKER} in:body" --json number --jq '.[0].number // empty' 2>/dev/null || true)"
+            if [ -n "$existing" ]; then
+              echo "Manual repair issue #${existing} already open for ${SHORT_SHA}." >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+            local body
+            body="$(cat <<EOF
+          ${MARKER}
+          ### Manual Repair Needed — Repeat CI Failure on \`${BASE_BRANCH}\`
+
+          - **Commit:** \`${HEAD_SHA}\`
+          - **Repeated failed jobs:** ${REPEATED_JOBS}
+          - **Workflow run:** ${RUN_URL}
+          - **Why auto-revert did not complete:** ${why}
+
+          Please revert or fix \`${SHORT_SHA}\` on \`${BASE_BRANCH}\`.
+          EOF
+          )"
+            local issue_url
+            issue_url="$(gh issue create --repo "$REPO" --title "ci: manual repair needed for ${SHORT_SHA} on ${BASE_BRANCH}" --body "$body")"
+            echo "Opened manual repair issue: ${issue_url}" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          if [ -z "${GH_PAT:-}" ]; then
+            open_manual_issue "GH_PAT secret is not configured; cannot open an auto-merging revert PR."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_PAT" | base64 | tr -d '\r\n')"
+          printf '::add-mask::%s\n' "$AUTH_HEADER"
+
+          git -c "http.${SERVER_URL}/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" fetch origin "$BASE_BRANCH"
+          git checkout -B "$BRANCH_NAME" "origin/${BASE_BRANCH}"
+
+          PARENT_COUNT="$(git rev-list --parents -n 1 "$HEAD_SHA" | awk '{print NF - 1}')"
+          set +e
+          if [ "$PARENT_COUNT" -gt 1 ]; then
+            git revert --no-edit -m 1 "$HEAD_SHA"
+          else
+            git revert --no-edit "$HEAD_SHA"
+          fi
+          REVERT_STATUS=$?
+          set -e
+
+          if [ "$REVERT_STATUS" -ne 0 ]; then
+            git revert --abort 2>/dev/null || true
+            open_manual_issue "git revert produced merge conflicts against ${BASE_BRANCH}."
+            exit 0
+          fi
+
+          git -c "http.${SERVER_URL}/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" push --force-with-lease origin "HEAD:${BRANCH_NAME}"
+
+          PR_BODY="$(cat <<EOF
+          ${MARKER}
+          Automated revert of \`${HEAD_SHA}\` after repeat CI failure across 2 attempts on \`${BASE_BRANCH}\`.
+
+          - **Repeated failed jobs:** ${REPEATED_JOBS}
+          - **Failed run:** ${RUN_URL}
+          EOF
+          )"
+
+          PR_URL="$(gh pr create \
+            --repo "$REPO" \
+            --base "$BASE_BRANCH" \
+            --head "$BRANCH_NAME" \
+            --title "revert: auto-revert ${SHORT_SHA} after repeat CI failure" \
+            --body "$PR_BODY")"
+
+          gh pr merge "$PR_URL" --auto --merge || echo "Auto-merge could not be enabled automatically for ${PR_URL}."
+          echo "Opened auto-revert PR: ${PR_URL}" >> "$GITHUB_STEP_SUMMARY"

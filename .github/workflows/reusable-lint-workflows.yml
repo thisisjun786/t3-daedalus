@@ -1,0 +1,179 @@
+name: Reusable Lint Workflows
+
+on:
+  workflow_call:
+    inputs:
+      run_zizmor:
+        description: Run zizmor static security analysis on GitHub Actions workflows
+        type: boolean
+        required: false
+        default: true
+      zizmor_min_severity:
+        description: Minimum zizmor severity to fail on (informational, low, medium, high)
+        type: string
+        required: false
+        default: 'medium'
+
+permissions: {}
+
+jobs:
+  lint-workflows:
+    name: Lint GitHub Workflows (actionlint + zizmor)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        id: checkout
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download, verify, and run actionlint 1.7.12
+        id: actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="1.7.12"
+          MACHINE="$(uname -m)"
+          case "$MACHINE" in
+            x86_64|amd64)
+              ARCH="amd64"
+              EXPECTED_SHA="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+              ;;
+            aarch64|arm64)
+              ARCH="arm64"
+              EXPECTED_SHA="325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6"
+              ;;
+            *)
+              echo "Unsupported architecture: ${MACHINE}" >&2
+              exit 1
+              ;;
+          esac
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          TARBALL="actionlint_${VERSION}_linux_${ARCH}.tar.gz"
+          URL="https://github.com/rhysd/actionlint/releases/download/v${VERSION}/${TARBALL}"
+
+          curl -fsSL --retry 3 --retry-delay 2 -o "${TMP_DIR}/${TARBALL}" "$URL"
+          printf '%s  %s\n' "$EXPECTED_SHA" "${TMP_DIR}/${TARBALL}" | sha256sum --check --strict
+          tar -xzf "${TMP_DIR}/${TARBALL}" -C "$TMP_DIR" actionlint
+          chmod +x "${TMP_DIR}/actionlint"
+
+          WORKFLOW_COUNT="$(find .github/workflows -maxdepth 1 \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null | wc -l | tr -d ' ')"
+
+          {
+            echo "arch=${ARCH}"
+            echo "workflow_count=${WORKFLOW_COUNT}"
+          } >> "$GITHUB_OUTPUT"
+
+          set +e
+          OUTPUT="$("${TMP_DIR}/actionlint" -color -shellcheck="" 2>&1)"
+          STATUS=$?
+          set -e
+
+          if [ -n "$OUTPUT" ]; then
+            printf '%s\n' "$OUTPUT"
+          fi
+
+          exit "$STATUS"
+
+      - name: Download, verify, and run zizmor v1.33.1
+        id: zizmor
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && inputs.run_zizmor }}
+        shell: bash
+        env:
+          ZIZMOR_MIN_SEVERITY: ${{ inputs.zizmor_min_severity }}
+        run: |
+          set -euo pipefail
+          case "$ZIZMOR_MIN_SEVERITY" in
+            informational|low|medium|high) ;;
+            *)
+              echo "Invalid zizmor_min_severity '${ZIZMOR_MIN_SEVERITY}': expected informational, low, medium, or high" >&2
+              exit 1
+              ;;
+          esac
+
+          VERSION="1.33.1"
+          MACHINE="$(uname -m)"
+          case "$MACHINE" in
+            x86_64|amd64)
+              TARGET="x86_64-unknown-linux-gnu"
+              EXPECTED_SHA="3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"
+              ;;
+            aarch64|arm64)
+              TARGET="aarch64-unknown-linux-gnu"
+              EXPECTED_SHA="aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35"
+              ;;
+            *)
+              echo "Unsupported architecture: ${MACHINE}" >&2
+              exit 1
+              ;;
+          esac
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          TARBALL="zizmor-${TARGET}.tar.gz"
+          URL="https://github.com/zizmorcore/zizmor/releases/download/v${VERSION}/${TARBALL}"
+
+          curl -fsSL --retry 3 --retry-delay 2 -o "${TMP_DIR}/${TARBALL}" "$URL"
+          printf '%s  %s\n' "$EXPECTED_SHA" "${TMP_DIR}/${TARBALL}" | sha256sum --check --strict
+          tar -xzf "${TMP_DIR}/${TARBALL}" -C "$TMP_DIR" zizmor
+          chmod +x "${TMP_DIR}/zizmor"
+
+          {
+            echo "target=${TARGET}"
+            echo "min_severity=${ZIZMOR_MIN_SEVERITY}"
+          } >> "$GITHUB_OUTPUT"
+
+          set +e
+          OUTPUT="$("${TMP_DIR}/zizmor" --offline --persona=regular --min-severity="$ZIZMOR_MIN_SEVERITY" --no-progress .github/workflows 2>&1)"
+          STATUS=$?
+          set -e
+
+          if [ -n "$OUTPUT" ]; then
+            printf '%s\n' "$OUTPUT"
+          fi
+
+          exit "$STATUS"
+
+      - name: Write workflow lint summary
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        env:
+          ACTIONLINT_OUTCOME: ${{ steps.actionlint.outcome }}
+          ACTIONLINT_ARCH: ${{ steps.actionlint.outputs.arch }}
+          WORKFLOW_COUNT: ${{ steps.actionlint.outputs.workflow_count }}
+          RUN_ZIZMOR: ${{ inputs.run_zizmor }}
+          ZIZMOR_OUTCOME: ${{ steps.zizmor.outcome }}
+          ZIZMOR_TARGET: ${{ steps.zizmor.outputs.target }}
+          ZIZMOR_MIN_SEVERITY: ${{ steps.zizmor.outputs.min_severity }}
+        run: |
+          set -euo pipefail
+          actionlint_status="FAIL"
+          if [ "$ACTIONLINT_OUTCOME" = "success" ]; then
+            actionlint_status="PASS"
+          fi
+
+          zizmor_status="SKIPPED"
+          zizmor_details="disabled (\`run_zizmor: false\`)"
+          if [ "$RUN_ZIZMOR" = "true" ]; then
+            if [ "$ZIZMOR_OUTCOME" = "success" ]; then
+              zizmor_status="PASS"
+            else
+              zizmor_status="FAIL"
+            fi
+            zizmor_details="\`${ZIZMOR_TARGET:-unknown}\`, \`--offline --persona=regular --min-severity=${ZIZMOR_MIN_SEVERITY:-invalid}\`"
+          fi
+
+          {
+            echo "### Workflow Lint & Security"
+            echo ""
+            echo "| Tool | Version | Status | Details |"
+            echo "| --- | --- | --- | --- |"
+            echo "| actionlint | \`v1.7.12\` | **${actionlint_status}** | \`${ACTIONLINT_ARCH:-unknown}\`, ${WORKFLOW_COUNT:-0} workflow(s) |"
+            echo "| zizmor | \`v1.33.1\` | **${zizmor_status}** | ${zizmor_details} |"
+          } >> "$GITHUB_STEP_SUMMARY"

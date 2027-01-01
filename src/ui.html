@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><title>설계 지도</title>
+<style>
+:root{--label:#1D2927;--tab-track:rgb(120 120 128 / 12%);--tab-current:#FFFFFF;--label-2:#52615D;--bg:#FDFEFC;--raised:#FFFFFF;--edge:rgb(27 59 47 / 10%);--separator:#D5DFDA;--soft:#D6EAE2;--hover:#E5EEEA;--flat-ink:#0C5C4A;--accent:#0C6856;--accent-fill:#136859;--on-accent:#FFFFFF;--success:#2F7D5B;--warning:#A8701F;--offline:#9AA5A1;--ring:#237162;--fill:rgb(120 120 128 / 12%);--talk-ground:#F3F6F4;--sidebar:#DFE9E5;--error-text:#8A3418;--danger-bg:#FDE8E4;--danger-edge:rgb(138 52 24 / 18%);--orange-text:#884A0C;--lib-sand:#FCF0D9;--lib-sky:#E7EFFC;--lib-blue:#365BA1;--t-meta:12px;--t-sub:13px;--t-label:14px;--t-body:15px;--t-title:17px;--t-large-title:22px;--shadow:0 1px 2px rgb(27 59 47 / 6%),0 6px 18px rgb(27 59 47 / 6%);--pad:24px}
+@media(prefers-color-scheme:dark){:root{--label:#EDF1F1;--tab-track:#00000066;--tab-current:#64696D;--label-2:#AEB9BA;--bg:#171B1F;--raised:#23282D;--edge:#E1F0F51A;--separator:#363E43;--soft:#27443C;--hover:#293137;--flat-ink:#AAD6C7;--accent:#8BB9AB;--accent-fill:#699487;--on-accent:#0B1512;--success:#6FBF97;--warning:#D9A04A;--offline:#8A9592;--ring:#78A698;--fill:#7878803D;--talk-ground:#1A1F23;--sidebar:#0B1013;--error-text:#FFB4A2;--danger-bg:#3A1B16;--danger-edge:rgb(255 180 162 / 22%);--orange-text:#FFCD95;--lib-sand:#3D2E17;--lib-sky:#1E2D4A;--lib-blue:#A9C4F7}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sidebar);color:var(--label);font:var(--t-body)/1.6 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Noto Sans KR',system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+a{color:inherit;text-decoration:none}
+h1,h2,h3,p,ol,ul{margin:0;padding:0;font-size:inherit}
+ol,ul{list-style:none}
+button{font:inherit;color:inherit}
+svg{display:block;flex:none}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.num{color:var(--label-2);font-size:var(--t-sub);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+#app{display:grid;grid-template-columns:256px minmax(0,1fr);height:100dvh}
+.side{display:flex;flex-direction:column;gap:12px;min-height:0;padding:20px 8px 16px 12px;overflow-y:auto}
+.window{display:flex;min-width:0;margin:10px 10px 10px 4px;background:var(--talk-ground);border:1px solid var(--edge);border-radius:17px;box-shadow:var(--shadow);overflow:hidden}
+#main{flex:1;min-width:0;overflow-y:auto}
+#panel{display:none}
+.bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;height:60px;padding:0 var(--pad);background:var(--bg);border-bottom:1px solid var(--separator)}
+.bar h1{flex:1;min-width:0;font-size:var(--t-title);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;color:var(--label-2)}
+.icon:hover{background:var(--hover);color:var(--label)}
+.bar .icon:first-child{margin-left:-8px}
+.bar .icon:last-child{margin-right:-8px}
+#view{max-width:980px;margin:auto;padding:24px var(--pad) 56px}
+#view.read{max-width:740px}
+.draft{position:sticky;top:60px;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;padding:4px var(--pad);background:var(--bg);border-bottom:1px solid var(--separator)}
+.draft .seg{margin:0}
+.draft button{min-height:32px;padding:0 10px;border:0;border-radius:8px;background:none;font-size:var(--t-sub);font-weight:500;color:var(--label-2);cursor:pointer}
+.draft button[aria-pressed=true]{background:var(--tab-current);color:var(--label);font-weight:600;box-shadow:0 1px 2px rgb(27 59 47 / 12%)}
+#err{padding:0 var(--pad);color:var(--error-text);font-size:var(--t-sub)}
+@media(min-width:1160px){
+ #panel:not([hidden]){display:block;flex:none;width:clamp(400px,35vw,520px);overflow-y:auto;background:var(--bg);border-left:1px solid var(--separator)}
+}
+
+.brand{padding:0 12px;font-size:var(--t-title);font-weight:700;line-height:24px}
+.projects{margin:0 4px}
+.proj-list{display:flex;flex-wrap:wrap;gap:6px}
+.proj{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:32px;padding:4px 10px;border:1px solid var(--edge);border-radius:9px;background:var(--raised);color:var(--label-2);font-size:var(--t-sub);font-weight:600;line-height:1.25;cursor:pointer}
+.proj:hover{background:var(--hover);color:var(--label)}
+.proj.on{background:var(--soft);border-color:var(--ring);color:var(--flat-ink)}
+.proj .proj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proj-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.proj-badge.shallow{background:var(--danger-bg);color:var(--error-text)}
+.seg{display:flex;gap:2px;margin:0 4px;padding:3px;border-radius:11px;background:var(--tab-track)}
+.seg a{flex:1;display:grid;place-items:center;height:36px;border-radius:8px;font-size:var(--t-label);font-weight:500;color:var(--label-2)}
+.seg a:hover{color:var(--label)}
+.seg a[aria-current]{background:var(--tab-current);color:var(--label);font-weight:600;box-shadow:0 1px 2px rgb(27 59 47 / 12%)}
+.group{padding:12px 12px 4px;font-size:var(--t-sub);font-weight:600;color:var(--label-2)}
+.nav a{display:flex;align-items:center;gap:10px;min-height:40px;padding:8px 12px;border-radius:9px;font-size:var(--t-label);font-weight:500;line-height:1.4}
+.nav a>span:nth-child(2){flex:1;min-width:0}
+.nav a>svg{color:var(--label-2)}
+.nav a:hover{background:var(--hover)}
+.nav a[aria-current]{background:var(--soft);color:var(--flat-ink);font-weight:600}
+.nav a[aria-current] svg,.nav a[aria-current] .num{color:var(--accent)}
+.nav .num{font-size:var(--t-meta);font-weight:600}
+.nav a.warn>svg{color:var(--error-text)}
+
+.card{background:var(--raised);border:1px solid var(--edge);border-radius:16px;box-shadow:var(--shadow)}
+.head{display:flex;align-items:center;gap:8px;min-height:42px;margin-top:22px;font-size:var(--t-body);font-weight:700}
+.head:first-child{margin-top:0}
+.head .num{font-size:var(--t-label);font-weight:600;color:var(--accent)}
+.head a{margin-left:auto;display:flex;align-items:center;gap:2px;min-height:40px;font-size:var(--t-sub);font-weight:600;color:var(--accent)}
+.engine-meta{margin:-2px 0 8px;font-size:var(--t-sub);color:var(--label-2)}
+.pill{display:inline-flex;align-items:center;gap:4px;flex:none;padding:2px 8px;border-radius:6px;font-size:var(--t-meta);font-weight:600;line-height:20px;white-space:nowrap}
+.pill.shallow{background:var(--danger-bg);color:var(--error-text)}
+.pill.in_progress,.pill.changed{background:var(--lib-sky);color:var(--lib-blue)}
+.pill.planned{background:var(--fill);color:var(--label-2)}
+.pill.verified,.pill.decided{background:var(--soft);color:var(--flat-ink)}
+.pill.p0,.pill.gate,.pill.d-needed{background:var(--lib-sand);color:var(--orange-text)}
+.pill.d-aligned{background:var(--soft);color:var(--flat-ink);opacity:.86}
+.pill.p1,.pill.p2{background:var(--fill);color:var(--label-2)}
+.pill.p2{opacity:.78}
+
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+@media(max-width:640px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border-radius:14px;background:var(--raised);border:1px solid var(--edge);box-shadow:var(--shadow)}
+.kpi:hover{border-color:var(--ring)}
+.kpi.on{border-color:var(--ring);background:var(--soft)}
+.kpi .k-label{font-size:var(--t-meta);font-weight:600;color:var(--label-2)}
+.kpi .k-num{font-size:24px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+.kpi.shallow .k-num{color:var(--error-text)}
+.kpi.in_progress .k-num{color:var(--lib-blue)}
+.kpi.verified .k-num{color:var(--success)}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:999px;background:var(--raised);border:1px solid var(--edge);font-size:var(--t-sub);font-weight:600;color:var(--label-2)}
+.chip:hover{background:var(--hover);color:var(--label)}
+.chip.on{background:var(--soft);border-color:var(--ring);color:var(--flat-ink)}
+.chip .num{font-size:var(--t-meta)}
+.milestone-filter{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(148px,100%),1fr))}
+.chip.ms{flex-direction:column;align-items:flex-start;gap:3px;height:auto;padding:9px 12px;border-radius:12px;line-height:1.4}
+.chip.ms.on .num{color:var(--flat-ink)}
+.pill.ms{max-width:100%;padding:1px 7px;border:1px solid var(--separator);color:var(--label-2);white-space:normal}
+.row .text .pill.ms{margin-top:6px}
+
+.rows{overflow:hidden}
+.row{position:relative;display:flex;align-items:flex-start;gap:12px;min-height:54px;padding:14px 16px;scroll-margin:100px}
+li+li>.row::before{content:"";position:absolute;top:0;left:48px;right:16px;border-top:1px solid var(--separator)}
+a.row:hover{background:var(--hover)}
+.row>svg:first-child{margin-top:2px;color:var(--offline)}
+.row.shallow>svg:first-child{color:var(--error-text)}
+.row.in_progress>svg:first-child{color:var(--lib-blue)}
+.row.verified>svg:first-child{color:var(--success)}
+.row.gate>svg:first-child{color:var(--warning)}
+.row>svg:last-child{align-self:center;color:var(--label-2)}
+.row .text{flex:1;min-width:0;line-height:22px}
+.row .text strong{font-weight:600}
+.row .text p{margin-top:3px;font-size:var(--t-label);line-height:1.5;color:var(--label-2)}
+.row .pill{align-self:center}
+.row.on,a.row.on:hover{background:var(--soft)}
+.row.on strong{color:var(--flat-ink)}
+.none{padding:48px 0;text-align:center;color:var(--label-2);font-size:var(--t-label)}
+
+.detail{padding:20px var(--pad) 36px}
+#view .detail{padding:0}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.detail>h2{font-size:var(--t-large-title);font-weight:700;line-height:1.38;letter-spacing:-.02em;text-wrap:pretty}
+.answer{margin-top:14px;padding:14px 16px;border-radius:12px;background:var(--soft);color:var(--flat-ink);font-weight:600;line-height:1.55}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 15px;border:0;border-radius:10px;background:var(--accent-fill);color:var(--on-accent);font-size:var(--t-label);font-weight:600;cursor:pointer}
+.btn.ghost{background:var(--raised);color:var(--label);border:1px solid var(--edge)}
+.btn.ghost:hover{background:var(--hover)}
+.detail section{margin-top:22px}
+.detail h3{font-size:var(--t-body);font-weight:700;margin-bottom:6px}
+.gap-box{padding:12px 14px;border-radius:12px;background:var(--lib-sand);color:var(--orange-text);font-size:var(--t-label);line-height:1.55;font-weight:500}
+.check-list{padding:14px 16px}
+.check-list li{display:flex;gap:8px;align-items:flex-start;font-size:var(--t-label);line-height:1.55}
+.check-list li+li{margin-top:8px}
+.check-list li::before{content:"•";color:var(--accent);font-weight:700}
+.danger-box{padding:14px 16px;border-radius:12px;background:var(--danger-bg);color:var(--error-text);border:1px solid var(--danger-edge)}
+.danger-box li{display:flex;gap:8px;align-items:flex-start;font-size:var(--t-label);line-height:1.55}
+.danger-box li+li{margin-top:8px}
+.danger-box li::before{content:"✕";font-weight:700}
+.note{padding:4px 16px}
+.note>div{padding:12px 0}
+.note>div+div{border-top:1px solid var(--separator)}
+.note .label{font-size:var(--t-meta);font-weight:600;color:var(--accent);margin-bottom:2px}
+.note p{font-size:var(--t-label);line-height:1.55}
+.note .was{margin-top:6px;font-size:var(--t-sub);color:var(--label-2);text-decoration:line-through}
+.lessons li{display:flex;gap:8px;align-items:flex-start;font-size:var(--t-label);line-height:1.55}
+.lessons li+li{margin-top:4px}
+.lessons b{flex:none;font-weight:600;color:var(--success)}
+.lessons .avoid b{color:var(--error-text)}
+.meta-foot{margin-top:18px;font-size:var(--t-meta);color:var(--label-2)}
+.pager{display:flex;gap:10px;margin-top:24px}
+.pager a{flex:1;min-width:0;padding:12px 14px;font-size:var(--t-sub);font-weight:600;line-height:1.4}
+.pager a:hover{border-color:var(--ring)}
+.pager a:last-child:not(:first-child){text-align:right}
+
+.feed-card{padding:16px 18px;margin-bottom:10px}
+.feed-top{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.feed-card strong{display:block;font-size:var(--t-body);line-height:1.45}
+.feed-card p{margin-top:4px;font-size:var(--t-label);line-height:1.55;color:var(--label-2)}
+.feed-card .was{margin-top:6px;font-size:var(--t-sub);color:var(--label-2);text-decoration:line-through}
+
+button.icon{display:none;padding:0;border:0;background:none;cursor:pointer}
+@media(max-width:767px){
+ :root{--pad:16px}
+ #app{display:flex;flex-direction:column}
+ .side{display:none;padding:12px 8px calc(16px + env(safe-area-inset-bottom))}
+ .window{flex:1;min-height:0;margin:0;border:0;border-radius:0;box-shadow:none}
+ button.icon{display:grid;flex:none;width:44px;height:44px}
+ .side .icon{position:absolute;top:8px;right:8px}
+ .side .brand{padding-block:6px}
+ .open .side{display:flex;position:fixed;inset:0;z-index:3;background:var(--sidebar)}
+ .open .window{visibility:hidden}
+}
+@media(max-width:600px){
+ .row:has(.ms){flex-wrap:wrap;gap:6px}
+ .row:has(.ms) .text{flex-basis:calc(100% - 26px)}
+ .row:has(.ms)>.pill:first-of-type{margin-left:26px}
+ .row:has(.ms)>svg:last-child{margin-left:auto}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body><div id="app">
+<aside class="side">
+  <a class="brand" id="brand" href="#">설계 지도</a>
+  <nav class="projects" id="projects" aria-label="프로젝트" hidden></nav>
+  <nav class="seg" aria-label="보기"><a data-tab="map" href="#">설계 지도</a><a data-tab="feed" href="#feed">결정 피드</a></nav>
+  <nav class="nav" id="nav" aria-label="목차"></nav>
+</aside>
+<div class="window">
+  <main id="main">
+    <header class="bar" id="bar"></header>
+    <div class="draft" id="draft" hidden>
+      <span class="pill gate" id="draft-label">초안 반영 중</span>
+      <div class="seg" id="draft-switch" role="group" aria-label="보는 버전">
+        <button type="button" data-view="main" aria-pressed="false">정식 main 보기</button>
+        <button type="button" data-view="draft" aria-pressed="true">초안 보기</button>
+      </div>
+    </div>
+    <div id="err" role="status"></div><div id="view"></div>
+  </main>
+  <aside id="panel" aria-label="상세" hidden></aside>
+</div>
+</div>
+<script>
+'use strict';
+const ICONS = {
+  menu:'<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
+  house:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  layers:'<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  circle:'<circle cx="12" cy="12" r="10"/>',
+  dot:'<circle cx="12" cy="12" r="1"/><circle cx="12" cy="12" r="10"/>',
+  check:'<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+  copy:'<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  right:'<path d="m9 18 6-6-6-6"/>',
+  left:'<path d="m15 18-6-6 6-6"/>',
+  feed:'<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
+};
+const $ = id => document.getElementById(id);
+const h = (tag, props, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) if (v !== undefined && v !== false && v !== null) n.setAttribute(k, v === true ? '' : v);
+  n.append(...kids.flat(Infinity).filter(k => k !== undefined && k !== null && k !== false && k !== ''));
+  return n;
+};
+const icon = (name, size = 18) => {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  return t.content.firstChild;
+};
+const num = text => h('span', { class: 'num' }, String(text));
+
+const STATUS = {
+  shallow: { label: '겉핥기', icon: 'alert' },
+  in_progress: { label: '구현 중', icon: 'dot' },
+  planned: { label: '구현 전', icon: 'circle' },
+  verified: { label: '검증됨', icon: 'check' },
+};
+const DIALOGUE = {
+  needed: { label: '대담 필요' },
+  aligned: { label: '대담 완료' },
+};
+const TIERS = { P0: 'P0 지금 필수', P1: 'P1 공개 전', P2: 'P2 확장' };
+const KINDS = { mechanism: '모듈 메커니즘', pillar: '횡단 원칙' };
+const DECISION_KIND = {
+  gate: { label: '확인 필요', icon: 'alert' },
+  changed: { label: '바뀐 결정', icon: 'dot' },
+  decided: { label: '정한 것', icon: 'check' },
+};
+
+const wide = matchMedia('(min-width:1160px)');
+const tabs = document.querySelectorAll('[data-tab]'), scroller = $('main');
+const opener = h('button', { class: 'icon', type: 'button', 'aria-label': '메뉴 열기' }, icon('menu', 20));
+const closer = h('button', { class: 'icon', type: 'button', 'aria-label': '메뉴 닫기' }, icon('x', 20));
+$('brand').after(closer);
+const menu = open => $('app').classList.toggle('open', open);
+opener.addEventListener('click', () => { menu(true); closer.focus(); });
+closer.addEventListener('click', () => { menu(false); opener.focus(); });
+
+let bundle = null;
+let lastPayload = '';
+let hubMode = null;
+let hubProjects = [];
+let lastProjectsRaw = '';
+let currentProjectId = '';
+let viewMain = false;
+let loadSeq = 0;
+let loading = false;
+let reload = false;
+let events = null;
+let live = false;
+
+function linkedDecisions(item) {
+  if (Array.isArray(item.linked_decisions)) return item.linked_decisions;
+  const out = [];
+  const seen = new Set();
+  for (const d of item.decision_lines ?? []) {
+    const key = d.name + '\0' + d.line;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name: d.name, line: d.line, kind: 'decided', date: '' });
+  }
+  for (const entry of bundle?.decisions ?? []) {
+    if (!Array.isArray(entry.item_ids) || !entry.item_ids.includes(item.id)) continue;
+    const key = entry.title + '\0' + entry.now;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name: entry.title, line: entry.now, was: entry.was, kind: entry.kind, date: entry.date });
+  }
+  return out;
+}
+
+function itemDialogue(item) {
+  if (item.effective_dialogue === 'needed' || item.effective_dialogue === 'aligned') return item.effective_dialogue;
+  if (Array.isArray(bundle?.decisions) && bundle.decisions.some(d => d.kind === 'gate' && Array.isArray(d.item_ids) && d.item_ids.includes(item.id))) return 'needed';
+  return item.dialogue === 'needed' ? 'needed' : 'aligned';
+}
+
+const milestones = () => bundle.milestones ?? [];
+const milestoneOf = item => item.milestone ? milestones().find(m => m.id === item.milestone) : undefined;
+const milestoneName = m => m.version && !m.label.includes(m.version) ? `${m.version} · ${m.label}` : m.label;
+// 마일스톤은 다른 필터 뒤에 붙는다: #m=v1.0, #dneeded&m=v1.0, #xcore/a&m=v1.0
+const withMilestone = (hash, m) => m ? `${hash ? hash + '&' : '#'}m=${encodeURIComponent(m.id)}` : hash;
+
+function buildBrief(item, mode) {
+  const eng = bundle.engines.find(e => e.id === item.engine);
+  const linked = linkedDecisions(item);
+  const dialogue = itemDialogue(item);
+  const ms = milestoneOf(item);
+  const out = [
+    `# [${eng?.name ?? item.engine} · ${item.tier}] ${item.title}`, '',
+    `- **ID:** \`${item.id}\` (${KINDS[item.kind] ?? item.kind})`,
+    `- **대담 상태:** ${DIALOGUE[dialogue]?.label ?? dialogue} (\`${dialogue}\`)`,
+    `- **코드 상태:** ${STATUS[item.status]?.label ?? item.status} (\`${item.status}\`)`,
+    `- **우선순위:** ${TIERS[item.tier] ?? item.tier}`,
+    ...(ms ? [`- **마일스톤:** ${milestoneName(ms)}${ms.id === ms.label ? '' : ` (\`${ms.id}\`)`}${ms.note ? ` — ${ms.note}` : ''}`] : []),
+    `- **대상 저장소:** \`${item.target_repo}\``,
+    `- **관련 ADR:** ${item.adrs?.length ? item.adrs.map(n => 'ADR ' + n).join(', ') : '-'}`,
+    `- **외부 레퍼런스:** ${item.refs?.length ? item.refs.join(', ') : '-'}`,
+    `- **연결 이슈:** ${item.issues?.length ? item.issues.map(n => '#' + n).join(', ') : '없음 (신규 발행 필요)'}`,
+  ];
+  if (item.proof) {
+    out.push(`- **검증 커밋:** \`${item.proof.commit}\` (${item.proof.checked_at}) — ${item.proof.evidence}`);
+  }
+  if (dialogue === 'needed') {
+    out.push(
+      '',
+      '> [!WARNING]',
+      '> **대담 필요:** 이 항목은 아직 소유자와 합의되지 않은 결정(또는 열린 확인 게이트)이 남아 있습니다. 코드 구현 전에 소유자와 대담을 먼저 끝내세요.',
+    );
+  }
+  out.push('', '## 장면 (Why)', '', item.scene);
+  if (item.current_gap) out.push('', '## 현재 갭', '', item.current_gap);
+  out.push(
+    '', '## 반드시 살릴 핵심 (Must Keep)', '', ...item.must_keep.map(x => '- ' + x),
+    '', '## 겉핥기 판정 기준 (Not Enough — 하나라도 해당되면 실패)', '', ...item.not_enough.map(x => '- ❌ ' + x),
+    '', '## 작업 범위 (Scope)', '',
+    `- **살아있는 코드 (여기만 수정):** ${item.live_paths.map(p => '`' + p + '`').join(', ')}`,
+    `- **무시할 구코드·문서 (기준 삼지 말 것):** ${item.ignore_paths.length ? item.ignore_paths.map(p => '`' + p + '`').join(', ') : '없음'}`,
+  );
+  if (linked.length) {
+    out.push('', '## 연결된 설계 결정', '');
+    for (const d of linked) {
+      const prefix = `${d.kind === 'gate' ? '[확인 필요] ' : ''}${d.date ? `[${d.date}] ` : ''}`;
+      out.push(`- **${prefix}${d.name}:** ${d.line}`);
+    }
+  }
+  if (item.evidence_details?.length) {
+    out.push('', '## 필독 원본 레퍼런스 (코드 대조 근거)', '', '구현 전 아래 원본 코드와 대조 결과를 반드시 읽고 1:1 매핑 설계를 먼저 제시하라.', '');
+    for (const ev of item.evidence_details) {
+      out.push(`### \`${ev.id}\` (${ev.ref} · ${ev.kind} · ${ev.date})`, `- **확인된 동작:** ${ev.finding}`);
+      if (ev.takeaway) out.push(`- **배울 점:** ${ev.takeaway}`);
+      if (ev.avoid) out.push(`- **피할 점:** ${ev.avoid}`);
+      if (ev.question) out.push(`- **주의 질문:** ${ev.question}`);
+      if (ev.limit) out.push(`- **한계:** ${ev.limit}`);
+      if (ev.url) out.push(`- **원본 코드:** ${ev.url}`);
+      out.push('');
+    }
+  }
+  if (mode === 'agent') {
+    out.push(
+      '## 코딩 전 필수 관문 (Pre-Code Gate)', '',
+      '1. 코드를 쓰기 전에, 위 근거·ADR의 각 메커니즘이 `살아있는 코드`의 어느 타입·함수·아웃렛에 1:1 대응하는지 표로 먼저 정리하라.',
+      '2. `겉핥기 판정 기준 (Not Enough)`의 모든 항목을 어떻게 구조적으로 피하는지 한 줄씩 답하라.',
+      '3. 아래 `Done when`의 각 `(test)` 항목을 먼저 실패하는 테스트(red)로 세운 뒤 구현하라.', '',
+    );
+  }
+  out.push('## Done when', '', ...item.done_when.map(x => '- [ ] ' + x), '');
+  return out.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+function copyBtn(label, text, ghost) {
+  const b = h('button', { type: 'button', class: 'btn' + (ghost ? ' ghost' : '') }, icon('copy', 16), h('span', {}, label));
+  b.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      b.lastChild.textContent = '복사됨';
+      setTimeout(() => { b.lastChild.textContent = label; }, 1600);
+    } catch {
+      b.lastChild.textContent = 'CLI: design-map brief';
+    }
+  });
+  return b;
+}
+
+const head = (title, n, href, linkLabel = '보기') => h('h2', { class: 'head' }, title, n !== undefined && num(n), href && h('a', { href }, linkLabel, icon('right', 16)));
+const rows = items => h('ol', { class: 'card rows' }, items);
+
+function itemRow(item, selected, milestone) {
+  const ms = milestoneOf(item);
+  const st = STATUS[item.status] ?? STATUS.planned;
+  const dlg = itemDialogue(item);
+  return h('li', {}, h('a', {
+    class: 'row ' + item.status + (item.id === selected ? ' on' : ''),
+    href: withMilestone('#x' + item.id, milestone),
+    'data-row': item.id,
+    'aria-current': item.id === selected && 'true',
+  },
+    icon(st.icon, 20),
+    h('div', { class: 'text' }, h('strong', {}, item.title), h('p', {}, item.status === 'shallow' ? item.current_gap : item.scene),
+      ms && h('span', { class: 'pill ms' }, ms.version || ms.label)),
+    h('span', { class: 'pill ' + item.tier.toLowerCase() }, item.tier),
+    h('span', { class: 'pill d-' + dlg }, DIALOGUE[dlg].label),
+    h('span', { class: 'pill ' + item.status }, st.label),
+    icon('right', 18)));
+}
+
+function milestoneBar(milestone, plain) {
+  if (!milestones().length) return null;
+  const chip = (m, label, own) => {
+    const done = own.filter(item => item.status === 'verified').length;
+    const on = m?.id === milestone?.id;
+    return h('a', { class: 'chip ms' + (on ? ' on' : ''), href: withMilestone(plain, on ? undefined : m) || '#', 'aria-current': on && 'true' },
+      h('span', {}, label), num(`검증 ${done}/${own.length} · 남은 ${own.length - done}`));
+  };
+  return [
+    head('마일스톤별 진행'),
+    h('div', { class: 'chips milestone-filter', role: 'group', 'aria-label': '마일스톤 필터' },
+      chip(undefined, '전체', bundle.items),
+      milestones().map(m => chip(m, milestoneName(m), bundle.items.filter(item => item.milestone === m.id)))),
+    milestone?.note && h('p', { class: 'engine-meta' }, milestone.note),
+  ];
+}
+
+function mapView({ status, tier, dialogue, engineId, milestone, plain, selected }) {
+  const { engines, decisions } = bundle;
+  const items = milestone ? bundle.items.filter(item => item.milestone === milestone.id) : bundle.items;
+  const to = hash => withMilestone(hash, milestone) || '#';
+  const matches = item => (!status || item.status === status) && (!tier || item.tier === tier) && (!dialogue || itemDialogue(item) === dialogue);
+  const counts = { shallow: 0, in_progress: 0, planned: 0, verified: 0 };
+  for (const item of items) if ((!tier || item.tier === tier) && (!dialogue || itemDialogue(item) === dialogue)) counts[item.status]++;
+
+  const kpis = h('div', { class: 'kpis' }, Object.entries(STATUS).map(([st, meta]) =>
+    h('a', { class: 'kpi ' + st + (status === st ? ' on' : ''), href: to(status === st ? '' : '#s' + st) },
+      h('span', { class: 'k-label' }, meta.label), h('span', { class: 'k-num' }, String(counts[st])))));
+
+  const neededCount = items.filter(item => itemDialogue(item) === 'needed').length;
+  const alignedCount = items.length - neededCount;
+  const tierBar = h('div', { class: 'chips' },
+    h('a', { class: 'chip' + (!tier && !status && !dialogue ? ' on' : ''), href: to('') }, '전체 ', num(items.length)),
+    h('a', { class: 'chip' + (dialogue === 'needed' ? ' on' : ''), href: to(dialogue === 'needed' ? '' : '#dneeded') }, '대담 필요 ', num(neededCount)),
+    h('a', { class: 'chip' + (dialogue === 'aligned' ? ' on' : ''), href: to(dialogue === 'aligned' ? '' : '#daligned') }, '대담 완료 ', num(alignedCount)),
+    ...Object.entries(TIERS).map(([t, label]) =>
+      h('a', { class: 'chip' + (tier === t ? ' on' : ''), href: to(tier === t ? '' : '#u' + t) }, label, ' ', num(items.filter(item => item.tier === t).length))));
+
+  const shallow = items.filter(item => item.status === 'shallow' && matches(item));
+  const needsDialogue = items.filter(item => itemDialogue(item) === 'needed' && matches(item));
+  const gates = decisions.filter(d => d.kind === 'gate');
+  const shownEngines = engineId ? engines.filter(e => e.id === engineId) : engines;
+
+  const byGroup = grp => shownEngines.filter(e => e.group === grp).map(e => {
+    const groupItems = items.filter(item => item.engine === e.id && matches(item));
+    if (!groupItems.length && (status || tier || dialogue || !engineId)) return null;
+    return [
+      head(e.name, e.alias || undefined, !engineId && to('#e' + e.id), '이것만 보기'),
+      h('p', { class: 'engine-meta' }, e.role),
+      groupItems.length ? rows(groupItems.map(item => itemRow(item, selected, milestone))) : h('p', { class: 'none' }, '해당 항목 없음'),
+    ];
+  });
+
+  return [
+    milestoneBar(milestone, plain),
+    !engineId && kpis,
+    !engineId && tierBar,
+    !engineId && !status && !dialogue && !tier && needsDialogue.length > 0 && [
+      head('지금 대담이 필요한 항목', needsDialogue.length, to('#dneeded'), '대담 필요만 보기'),
+      rows(needsDialogue.map(item => itemRow(item, selected, milestone))),
+    ],
+    !engineId && !status && !dialogue && shallow.length > 0 && [
+      head('지금 겉핥기 상태 — 보완 필요', shallow.length),
+      rows(shallow.map(item => itemRow(item, selected, milestone))),
+    ],
+    !engineId && !status && !dialogue && !tier && !milestone && gates.length > 0 && [
+      head('지금 확인 필요', gates.length, '#feed/gate', '결정 피드에서 보기'),
+      rows(gates.slice(0, 3).map(d => h('li', {}, h('a', { class: 'row gate', href: '#feed/gate' },
+        icon('alert', 20),
+        h('div', { class: 'text' }, h('strong', {}, d.title), h('p', {}, d.now)),
+        h('span', { class: 'pill gate' }, '확인 필요'),
+        icon('right', 18))))),
+    ],
+    byGroup('module'),
+    byGroup('pillar'),
+    milestone && !engineId && !items.some(matches) && h('p', { class: 'none' }, '해당 항목 없음'),
+  ];
+}
+
+function referenceLessons(item) {
+  const byRef = new Map();
+  for (const ev of item.evidence_details ?? []) {
+    if (!ev.takeaway && !ev.avoid) continue;
+    if (!byRef.has(ev.ref)) byRef.set(ev.ref, []);
+    byRef.get(ev.ref).push(ev);
+  }
+  return [...byRef];
+}
+
+function itemDetail(id, milestone) {
+  const { engines, items } = bundle;
+  const item = items.find(x => x.id === id);
+  const eng = engines.find(e => e.id === item.engine);
+  const st = STATUS[item.status] ?? STATUS.planned;
+  const dlg = itemDialogue(item);
+  const ms = milestoneOf(item);
+  const linked = linkedDecisions(item);
+  const lessons = referenceLessons(item);
+  const evidenceCount = item.evidence_details?.length ?? item.evidence?.length ?? 0;
+  const hiddenCount = evidenceCount + (item.done_when?.length ?? 0);
+
+  const body = [
+    h('div', { class: 'pills' },
+      h('span', { class: 'pill d-' + dlg }, DIALOGUE[dlg].label),
+      h('span', { class: 'pill ' + item.status }, st.label),
+      h('span', { class: 'pill ' + item.tier.toLowerCase() }, TIERS[item.tier] ?? item.tier),
+      h('span', { class: 'pill planned' }, eng?.name ?? item.engine),
+      ms && h('span', { class: 'pill ms' }, '마일스톤 ' + milestoneName(ms))),
+    h('h2', {}, item.title),
+    h('p', { class: 'answer' }, item.scene),
+    ms?.note && h('section', {}, h('h3', {}, '마일스톤 메모'), h('p', { class: 'engine-meta' }, ms.note)),
+    dlg === 'needed' && h('p', { class: 'gap-box' }, '대담 필요: 아직 소유자 결정(또는 열린 확인 게이트)이 남아 있어 코드 구현 전 대담이 필요합니다.'),
+    h('div', { class: 'actions' },
+      copyBtn('에이전트 지시 복사', buildBrief(item, 'agent'), false),
+      copyBtn('이슈 본문 복사', buildBrief(item, 'issue'), true)),
+    item.current_gap && h('section', {}, h('h3', {}, '지금 빠진 것'), h('p', { class: 'gap-box' }, item.current_gap)),
+    item.proof && h('section', {}, h('h3', {}, '검증 기록'), h('p', { class: 'answer' }, `${item.proof.checked_at} · ${item.proof.evidence}`)),
+    h('section', {}, h('h3', {}, '반드시 살릴 핵심'), h('ul', { class: 'card check-list' }, item.must_keep.map(x => h('li', {}, x)))),
+    h('section', {}, h('h3', {}, '이건 겉핥기 (탈락 기준)'), h('ul', { class: 'danger-box' }, item.not_enough.map(x => h('li', {}, x)))),
+    lessons.length > 0 && h('section', {}, h('h3', {}, '레퍼런스에서 배운 점'),
+      h('div', { class: 'card note' }, lessons.map(([ref, evs]) => h('div', {},
+        h('p', { class: 'label' }, ref),
+        h('ul', { class: 'lessons' }, evs.map(ev => [
+          ev.takeaway && h('li', {}, h('b', {}, '배울 점'), h('span', {}, ev.takeaway)),
+          ev.avoid && h('li', { class: 'avoid' }, h('b', {}, '피할 점'), h('span', {}, ev.avoid)),
+        ])))))),
+    linked.length > 0 && h('section', {}, h('h3', {}, '연결된 내 결정'),
+      h('div', { class: 'card note' }, linked.map(d => h('div', {},
+        h('p', { class: 'label' }, d.date ? `${d.name} · ${d.date}` : d.name),
+        h('p', {}, d.line),
+        d.was && h('p', { class: 'was' }, '이전: ' + d.was))))),
+    h('p', { class: 'meta-foot' }, `에이전트용 코드 경로 · 원본 근거 ${evidenceCount}건 · 검증 테스트 ${item.done_when.length}건은 복사 버튼과 CLI(design-map brief)에 포함됩니다 (${hiddenCount}항목)`),
+  ];
+
+  // 필터 중이면 그 마일스톤 안에서만 넘긴다. 배정이 바뀌어 빠진 항목은 전체 순서로 넘긴다.
+  const scope = milestone && item.milestone === milestone.id ? milestone : undefined;
+  const ids = items.filter(x => !scope || x.milestone === scope.id).map(x => x.id);
+  const idx = ids.indexOf(id);
+  const to = targetId => targetId !== undefined && h('a', { class: 'card', href: withMilestone('#x' + targetId, scope) }, items.find(z => z.id === targetId).title);
+  return {
+    title: item.title,
+    node: h('article', { class: 'detail' }, body, ids.length > 1 && h('nav', { class: 'pager' }, to(ids[idx - 1]), to(ids[idx + 1]))),
+  };
+}
+
+function collectFeed() {
+  const sorted = [...(bundle.decisions ?? [])].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  return {
+    gate: sorted.filter(d => d.kind === 'gate'),
+    changed: sorted.filter(d => d.kind === 'changed'),
+    decided: sorted.filter(d => d.kind === 'decided'),
+    all: sorted,
+  };
+}
+
+function feedView(sub) {
+  const { gate, changed, decided, all } = collectFeed();
+  const filters = [
+    ['all', '전체', all.length, '#feed'],
+    ['gate', '확인 필요', gate.length, '#feed/gate'],
+    ['changed', '바뀐 결정', changed.length, '#feed/changed'],
+    ['decided', '정한 것', decided.length, '#feed/decided'],
+  ];
+  const active = sub || 'all';
+  const entries = active === 'all' ? all : ({ gate, changed, decided }[active] ?? all);
+  return [
+    h('div', { class: 'chips' }, filters.map(([k, label, n, href]) =>
+      h('a', { class: 'chip' + (active === k ? ' on' : ''), href }, label, ' ', num(n)))),
+    entries.length ? entries.map(entry => h('article', { class: 'card feed-card' },
+      h('div', { class: 'feed-top' },
+        h('span', { class: 'pill ' + entry.kind }, DECISION_KIND[entry.kind]?.label ?? entry.kind),
+        entry.date && num(entry.date)),
+      h('strong', {}, entry.title),
+      h('p', {}, entry.now),
+      entry.was && h('p', { class: 'was' }, '이전: ' + entry.was)))
+      : h('p', { class: 'none' }, '표시할 결정이 없습니다'),
+  ];
+}
+
+function route(hash) {
+  if (hash === '#feed' || hash.startsWith('#feed/')) return { tab: 'feed', sub: hash.split('/')[1] || 'all', base: '#feed' };
+  const [, rest = '', key] = hash.match(/^#(?:(.*)&)?m=([^&]+)$/) ?? [];
+  const milestone = key && milestones().find(m => m.id === key || encodeURIComponent(m.id) === key);
+  const plain = key ? '#' + rest : hash;
+  const at = (own, more) => ({ tab: 'map', plain: own, base: withMilestone(own, milestone), nav: '', milestone, ...more });
+  const p = plain[1], id = plain.slice(2);
+  if (p === 'e' && bundle.engines.some(e => e.id === id)) return at(plain, { engineId: id, nav: plain });
+  if (p === 's' && STATUS[id]) return at(plain, { status: id });
+  if (p === 'd' && DIALOGUE[id]) return at(plain, { dialogue: id });
+  if (p === 'u' && TIERS[id]) return at(plain, { tier: id });
+  if (p === 'x' && bundle.items.some(item => item.id === id)) return at('', { focus: id, detailId: id });
+  return at('');
+}
+
+const back = (href, label, ic = 'left') => h('a', { class: 'icon back', href: href || '#', 'aria-label': label }, icon(ic, 20));
+
+function draw() {
+  if (!bundle) return;
+  const projectName = bundle.project?.name || '설계 지도';
+  $('brand').textContent = projectName;
+
+  const r = route(location.hash);
+  const own = r.detailId ? itemDetail(r.detailId, r.milestone) : null;
+  const beside = own && wide.matches, full = own && !beside;
+  const picked = [
+    r.engineId ? bundle.engines.find(e => e.id === r.engineId)?.name
+      : r.status ? STATUS[r.status].label
+      : r.dialogue ? DIALOGUE[r.dialogue].label
+      : r.tier && TIERS[r.tier],
+    r.milestone && milestoneName(r.milestone),
+  ].filter(Boolean).join(' · ');
+  const title = full ? own.title : r.tab === 'feed' ? '결정 피드' : picked || `${projectName} 설계 지도`;
+  document.title = `${title} · ${projectName}`;
+
+  const showBack = full || (r.tab === 'map' && picked);
+  $('bar').replaceChildren(...[showBack && back(full ? r.base : '#', '뒤로'), h('h1', {}, title), opener].filter(Boolean));
+  $('view').className = full || r.tab === 'feed' ? 'read' : '';
+  $('view').replaceChildren(...[full ? own.node : r.tab === 'feed' ? feedView(r.sub) : mapView({ ...r, selected: r.focus })].flat(Infinity).filter(Boolean));
+
+  $('panel').hidden = !beside;
+  $('panel').replaceChildren(...beside ? [h('header', { class: 'bar' }, h('h1', {}, own.title), back(r.base, '닫기', 'x')), own.node] : []);
+
+  const here = target => r.nav === target && 'page';
+  if (r.tab === 'map') {
+    const { engines } = bundle;
+    const items = r.milestone ? bundle.items.filter(item => item.milestone === r.milestone.id) : bundle.items;
+    const engLinks = grp => engines.filter(e => e.group === grp).map(e => {
+      const groupItems = items.filter(item => item.engine === e.id);
+      const warn = groupItems.some(item => item.status === 'shallow');
+      const href = '#e' + e.id;
+      return h('a', { href: withMilestone(href, r.milestone), class: warn && 'warn', 'aria-current': here(href) }, icon(warn ? 'alert' : 'layers'), h('span', {}, e.name), num(groupItems.length));
+    });
+    const modules = engLinks('module');
+    const pillars = engLinks('pillar');
+    $('nav').replaceChildren(
+      h('a', { href: '#', 'aria-current': here('') }, icon('house'), h('span', {}, '전체 설계 지도'), num(bundle.items.length)),
+      ...(modules.length ? [h('p', { class: 'group' }, '모듈'), ...modules] : []),
+      ...(pillars.length ? [h('p', { class: 'group' }, '횡단 개념 · 원칙'), ...pillars] : []),
+    );
+  } else {
+    const { gate, changed, decided, all } = collectFeed();
+    const active = r.sub || 'all';
+    const fLink = (k, label, n, href, ic) => h('a', { href, class: k === 'gate' && n > 0 && 'warn', 'aria-current': active === k && 'page' }, icon(ic), h('span', {}, label), num(n));
+    $('nav').replaceChildren(
+      fLink('all', '전체 피드', all.length, '#feed', 'feed'),
+      fLink('gate', '확인 필요', gate.length, '#feed/gate', 'alert'),
+      fLink('changed', '바뀐 결정', changed.length, '#feed/changed', 'dot'),
+      fLink('decided', '정한 것', decided.length, '#feed/decided', 'check'),
+    );
+  }
+  for (const a of tabs) a.dataset.tab === r.tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+}
+
+function queryProjectId() {
+  return new URLSearchParams(location.search).get('project') || '';
+}
+
+function resolveProjectId(projects) {
+  if (!projects.length) return '';
+  const requested = queryProjectId();
+  if (requested && projects.some(p => p.id === requested)) return requested;
+  if (currentProjectId && projects.some(p => p.id === currentProjectId)) return currentProjectId;
+  const healthy = projects.find(p => !p.error);
+  return (healthy ?? projects[0]).id;
+}
+
+function renderDraft(draft) {
+  if (!draft) viewMain = false;
+  $('draft').hidden = !draft;
+  $('draft-label').textContent = draft?.needsMilestones ? '이전 초안에 출시 시기가 없어 정식 지도를 표시합니다' : '초안 반영 중';
+  $('draft-switch').hidden = !!draft?.needsMilestones;
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String((b.dataset.view === 'main') === viewMain));
+}
+
+function enterProject(projectId) {
+  if (projectId === currentProjectId) return;
+  currentProjectId = projectId;
+  bundle = null;
+  lastPayload = '';
+  renderDraft(null);
+}
+
+const get = url => fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout?.(10000) });
+
+function renderProjects() {
+  const box = $('projects');
+  if (!hubMode || !hubProjects.length) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  box.replaceChildren(
+    h('div', { class: 'proj-list' }, hubProjects.map(p => {
+      const active = p.id === currentProjectId;
+      const shallowCount = p.counts?.shallow ?? 0;
+      const badge = p.error
+        ? h('span', { class: 'proj-badge shallow', title: p.error }, '!')
+        : shallowCount > 0
+          ? h('span', { class: 'proj-badge shallow', title: `겉핥기 ${shallowCount}건` }, String(shallowCount))
+          : p.counts?.total !== undefined
+            ? num(p.counts.total)
+            : null;
+      return h('a', {
+        class: 'proj' + (active ? ' on' : ''),
+        href: '?project=' + encodeURIComponent(p.id),
+        'data-project': p.id,
+        'aria-current': active && 'true',
+      }, h('span', { class: 'proj-name' }, p.name || p.id), badge);
+    })),
+  );
+}
+
+async function loadHubProjects() {
+  try {
+    const res = await get('./api/projects' + (viewMain ? '?view=main' : ''));
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    const raw = await res.text();
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.projects)) return null;
+    return { raw, projects: parsed.projects };
+  } catch {
+    return null;
+  }
+}
+
+async function switchProject(projectId, pushHistory = true) {
+  if (!hubMode || !projectId) return;
+  enterProject(projectId);
+  if (pushHistory) {
+    const nextUrl = location.pathname + '?project=' + encodeURIComponent(projectId);
+    if (location.pathname + location.search + location.hash !== nextUrl) {
+      history.pushState(1, '', nextUrl);
+    }
+  }
+  lastPayload = '';
+  renderProjects();
+  menu(false);
+  scroller.scrollTop = 0;
+  await refresh();
+}
+
+async function loadData() {
+  const bRes = await get('./bundle.json');
+  if (bRes.ok) {
+    const text = await bRes.text();
+    return { raw: text, parsed: JSON.parse(text) };
+  }
+  const [mRes, dRes] = await Promise.all([
+    get('./map.json'),
+    get('./decisions.json'),
+  ]);
+  if (!mRes.ok) throw Error(`map.json HTTP ${mRes.status}`);
+  const mTxt = await mRes.text();
+  const dTxt = dRes.ok ? await dRes.text() : '{"version":1,"entries":[]}';
+  const map = JSON.parse(mTxt);
+  const dec = JSON.parse(dTxt);
+  return {
+    raw: mTxt + dTxt,
+    parsed: {
+      version: map.version,
+      project: map.project,
+      policy: map.policy,
+      engines: map.engines ?? [],
+      items: map.items ?? [],
+      decisions: dec.entries ?? [],
+      milestones: map.milestones ?? Array.from(new Set((map.items ?? []).map(item => item.milestone).filter(Boolean)), id => ({ id, label: id })),
+    },
+  };
+}
+
+// 허브가 바뀔 때마다 알려 준다. 첫 메시지를 받기 전이나 끊긴 동안은 live가 false라 1초마다 직접 확인한다.
+function connect() {
+  if (document.hidden || typeof EventSource === 'undefined' || (events && events.readyState !== 2)) return;
+  events = new EventSource('./api/events');
+  events.onmessage = () => {
+    live = true;
+    if (loading) reload = true;
+    else refresh();
+  };
+  events.onerror = () => { live = false; };
+}
+
+// 새 호출은 진행 중인 요청을 대체한다. 불러오는 중 온 변경 알림은 reload로 모아 끝난 뒤 한 번 더 읽는다.
+async function refresh() {
+  const seq = ++loadSeq;
+  loading = true;
+  reload = false;
+  try {
+    if (hubMode !== false) {
+      const hub = await loadHubProjects();
+      if (seq !== loadSeq) return;
+      if (hub) {
+        hubMode = true;
+        connect();
+        hubProjects = hub.projects;
+        const nextId = resolveProjectId(hubProjects);
+        const projectsChanged = hub.raw !== lastProjectsRaw || nextId !== currentProjectId;
+        lastProjectsRaw = hub.raw;
+        enterProject(nextId);
+        if (currentProjectId && queryProjectId() !== currentProjectId) {
+          const nextUrl = location.pathname + '?project=' + encodeURIComponent(currentProjectId) + location.hash;
+          history.replaceState(1, '', nextUrl);
+        }
+        if (projectsChanged) renderProjects();
+        if (!currentProjectId) {
+          bundle = null;
+          lastPayload = '';
+          $('brand').textContent = '설계 지도';
+          document.title = '설계 지도';
+          $('bar').replaceChildren(h('h1', {}, '설계 지도'), opener);
+          $('nav').replaceChildren();
+          $('panel').hidden = true;
+          $('panel').replaceChildren();
+          $('view').className = 'read';
+          $('view').replaceChildren(h('p', { class: 'none' }, '등록된 프로젝트가 없습니다. CLI에서 design-map project add <repo-dir>로 추가하세요.'));
+          $('err').textContent = '';
+          return;
+        }
+        const bRes = await get('./api/projects/' + encodeURIComponent(currentProjectId) + '/bundle' + (viewMain ? '?view=main' : ''));
+        if (seq !== loadSeq) return;
+        if (!bRes.ok) {
+          let msg = `HTTP ${bRes.status}`;
+          try {
+            const errData = await bRes.json();
+            if (errData?.error) msg = errData.error;
+          } catch {}
+          throw Error(msg);
+        }
+        const raw = await bRes.text();
+        if (seq !== loadSeq) return;
+        const parsed = JSON.parse(raw);
+        if (raw !== lastPayload) {
+          bundle = parsed;
+          lastPayload = raw;
+          draw();
+        }
+        renderDraft(parsed.draft);
+        $('err').textContent = '';
+        return;
+      }
+      if (hubMode) throw Error('허브 연결 실패');
+    }
+
+    const { raw, parsed } = await loadData();
+    if (seq !== loadSeq) return;
+    hubMode = false;
+    if (raw !== lastPayload) {
+      bundle = parsed;
+      lastPayload = raw;
+      draw();
+    }
+    $('err').textContent = '';
+  } catch (err) {
+    if (seq !== loadSeq) return;
+    if (hubMode && currentProjectId) {
+      $('err').textContent = `프로젝트 데이터를 불러오지 못했습니다 (${err?.message || '오류'})`;
+      if (lastPayload) return; // 일시 오류면 보던 내용을 그대로 둔다
+      const activeProj = hubProjects.find(p => p.id === currentProjectId);
+      bundle = null;
+      $('draft').hidden = true;
+      $('brand').textContent = activeProj?.name || currentProjectId;
+      $('bar').replaceChildren(h('h1', {}, activeProj?.name || currentProjectId), opener);
+      $('view').replaceChildren();
+      $('panel').hidden = true;
+      $('panel').replaceChildren();
+    } else {
+      $('err').textContent = '설계 지도 데이터를 불러오지 못했습니다';
+    }
+  } finally {
+    if (seq === loadSeq) {
+      loading = false;
+      if (reload) refresh();
+    }
+  }
+}
+
+addEventListener('click', e => {
+  const a = e.target.closest('a');
+  if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (a.dataset.project) {
+    e.preventDefault();
+    switchProject(a.dataset.project, true);
+    return;
+  }
+  if (!bundle || a.href.split('#')[0] !== location.href.split('#')[0]) return;
+  e.preventDefault();
+  menu(false);
+  const nextUrl = location.pathname + location.search + (a.hash || '');
+  if (a.hash !== location.hash) history.pushState(1, '', nextUrl);
+  scroller.scrollTop = 0;
+  draw();
+});
+addEventListener('hashchange', () => { menu(false); draw(); });
+addEventListener('popstate', () => {
+  menu(false);
+  if (hubMode) {
+    const qId = queryProjectId();
+    if (qId && qId !== currentProjectId && hubProjects.some(p => p.id === qId)) {
+      switchProject(qId, false);
+      return;
+    }
+  }
+  draw();
+});
+$('draft').addEventListener('click', e => {
+  const view = e.target.closest('button')?.dataset.view;
+  if (!view) return;
+  viewMain = view === 'main';
+  refresh();
+});
+wide.addEventListener('change', draw);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return refresh();
+  events?.close();
+  live = false;
+});
+let ticks = 0;
+setInterval(() => {
+  if (document.hidden || loading) return;
+  const interval = hubMode === false ? 5 : live && !$('err').textContent ? 30 : 1;
+  if (++ticks % interval === 0) refresh();
+}, 1000);
+refresh();
+</script></body></html>

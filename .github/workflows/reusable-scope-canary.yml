@@ -1,0 +1,227 @@
+name: Reusable Scope Canary
+
+on:
+  workflow_call:
+    inputs:
+      failed_run_id:
+        description: Workflow run ID that failed on the base branch
+        type: string
+        required: true
+      failed_lane:
+        description: Classifier lane name that failed
+        type: string
+        required: true
+      classifier_cmd:
+        description: Command that reads changed paths on stdin and outputs key=true|false lines
+        type: string
+        required: true
+      base_branch:
+        description: Default branch name to inspect for the red range
+        type: string
+        required: false
+        default: 'main'
+      tracking_issue:
+        description: Optional issue number to receive scope canary alerts
+        type: string
+        required: false
+        default: ''
+      design_map_ref:
+        description: Optional git ref or commit SHA of thisisjun786/daedalus
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+jobs:
+  scope-canary:
+    name: Scope Canary
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Prepare design-map toolkit
+        id: kit
+        shell: bash
+        env:
+          CURRENT_REPO: ${{ github.repository }}
+          REQUESTED_REF: ${{ inputs.design_map_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CURRENT_REPO" = "thisisjun786/daedalus" ]; then
+            echo "kit_dir=${GITHUB_WORKSPACE}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # GITHUB_WORKFLOW_REF identifies the caller workflow (e.g. refs/pull/<n>/merge),
+          # never the called reusable workflow, so default to main unless pinned via design_map_ref.
+          REF="${REQUESTED_REF:-main}"
+
+          KIT_DIR="${RUNNER_TEMP}/design-map-kit"
+          rm -rf "$KIT_DIR"
+          mkdir -p "$KIT_DIR"
+          git -C "$KIT_DIR" init -q
+          git -C "$KIT_DIR" remote add origin "https://github.com/thisisjun786/daedalus.git"
+          git -C "$KIT_DIR" fetch --depth 1 origin "$REF"
+          git -C "$KIT_DIR" checkout -q FETCH_HEAD
+
+          echo "kit_dir=${KIT_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Collect merges in red range
+        id: collect
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FAILED_RUN_ID: ${{ inputs.failed_run_id }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+        run: |
+          set -euo pipefail
+          MERGES_JSON="${RUNNER_TEMP}/scope-merges.json"
+
+          RUN_JSON="$(gh api "repos/${REPO}/actions/runs/${FAILED_RUN_ID}")"
+          WORKFLOW_ID="$(printf '%s' "$RUN_JSON" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.workflow_id || '');")"
+          FAILED_SHA="$(printf '%s' "$RUN_JSON" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.head_sha || '');")"
+          RUN_URL="$(printf '%s' "$RUN_JSON" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.html_url || '');")"
+          RUN_NUM="$(printf '%s' "$RUN_JSON" | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(d.run_number || 0);")"
+
+          if [ -z "$FAILED_SHA" ]; then
+            echo "Could not resolve head_sha for run ${FAILED_RUN_ID}" >&2
+            exit 1
+          fi
+
+          PREV_GREEN_SHA=""
+          if [ -n "$WORKFLOW_ID" ]; then
+            GREEN_JSON="$(gh api "repos/${REPO}/actions/workflows/${WORKFLOW_ID}/runs?branch=${BASE_BRANCH}&status=success&per_page=20")"
+            PREV_GREEN_SHA="$(printf '%s' "$GREEN_JSON" | RUN_NUM="$RUN_NUM" node -e "
+              const d = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+              const cur = Number(process.env.RUN_NUM || 0);
+              const match = (d.workflow_runs || []).find((r) => Number(r.run_number) < cur && r.head_sha);
+              console.log(match ? match.head_sha : '');
+            ")"
+          fi
+
+          if [ -n "$PREV_GREEN_SHA" ] && git merge-base --is-ancestor "$PREV_GREEN_SHA" "$FAILED_SHA" 2>/dev/null; then
+            COMMITS="$(git rev-list --first-parent --max-count=50 "${PREV_GREEN_SHA}..${FAILED_SHA}")"
+          else
+            COMMITS="$FAILED_SHA"
+          fi
+
+          COMMITS="$COMMITS" REPO="$REPO" OUT_PATH="$MERGES_JSON" node -e "
+            const { execFileSync } = require('node:child_process');
+            const fs = require('node:fs');
+            const commits = (process.env.COMMITS || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+            const repo = process.env.REPO;
+            const merges = [];
+            for (const sha of commits) {
+              let paths = [];
+              try {
+                const raw = execFileSync('git', ['diff-tree', '--no-commit-id', '--name-only', '-r', '-m', '--first-parent', sha], { encoding: 'utf8' });
+                paths = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+              } catch {
+                paths = [];
+              }
+              let pr = null;
+              try {
+                const prRaw = execFileSync('gh', ['api', 'repos/' + repo + '/commits/' + sha + '/pulls'], { encoding: 'utf8' });
+                const prs = JSON.parse(prRaw);
+                if (Array.isArray(prs) && prs.length > 0 && Number.isInteger(prs[0].number)) {
+                  pr = prs[0].number;
+                }
+              } catch {
+                pr = null;
+              }
+              merges.push({ sha, pr, paths });
+            }
+            fs.writeFileSync(process.env.OUT_PATH, JSON.stringify(merges, null, 2) + '\n', 'utf8');
+          "
+
+          echo "merges_json=${MERGES_JSON}" >> "$GITHUB_OUTPUT"
+          echo "run_url=${RUN_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Run scope-canary analysis
+        id: canary
+        shell: bash
+        env:
+          KIT_DIR: ${{ steps.kit.outputs.kit_dir }}
+          FAILED_LANE: ${{ inputs.failed_lane }}
+          CLASSIFIER_CMD: ${{ inputs.classifier_cmd }}
+          MERGES_JSON: ${{ steps.collect.outputs.merges_json }}
+          RUN_URL: ${{ steps.collect.outputs.run_url }}
+        run: |
+          set -euo pipefail
+          OUT_JSON="${RUNNER_TEMP}/scope-canary.json"
+          OUT_MD="${RUNNER_TEMP}/scope-canary.md"
+
+          node "${KIT_DIR}/src/ci-kit.mjs" scope-canary \
+            --failed-lane "$FAILED_LANE" \
+            --merges-json "$MERGES_JSON" \
+            --classifier-cmd "$CLASSIFIER_CMD" \
+            --run-url "$RUN_URL" \
+            --out-json "$OUT_JSON" \
+            --out-md "$OUT_MD"
+
+          cat "$OUT_MD" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "out_json=${OUT_JSON}" >> "$GITHUB_OUTPUT"
+
+      - name: Post idempotent Scope Canary comments
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          OUT_JSON: ${{ steps.canary.outputs.out_json }}
+          TRACKING_ISSUE: ${{ inputs.tracking_issue }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const payload = JSON.parse(fs.readFileSync(process.env.OUT_JSON, 'utf8'));
+            const misses = Array.isArray(payload.misses) ? payload.misses : [];
+            if (misses.length === 0) {
+              core.info('No scope misses found.');
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const trackingIssueNum = Number.parseInt(process.env.TRACKING_ISSUE || '', 10);
+
+            async function postIfMissing(issue_number, marker, body) {
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner,
+                repo,
+                issue_number,
+                per_page: 100,
+              });
+              if (comments.some((c) => typeof c.body === 'string' && c.body.includes(marker))) {
+                core.info(`Comment already exists on #${issue_number} for ${marker}`);
+                return;
+              }
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }
+
+            for (const miss of misses) {
+              const marker = `<!-- design-map-scope-canary:${miss.sha}:${miss.lane} -->`;
+              if (Number.isInteger(miss.pr) && miss.pr > 0) {
+                await postIfMissing(miss.pr, marker, miss.comment);
+              }
+              if (Number.isInteger(trackingIssueNum) && trackingIssueNum > 0) {
+                await postIfMissing(trackingIssueNum, marker, miss.comment);
+              }
+            }

@@ -1,0 +1,122 @@
+name: Reusable Design Map Check
+
+on:
+  workflow_call:
+    inputs:
+      dir:
+        description: Directory containing .design-map/
+        type: string
+        required: false
+        default: '.'
+      check_doc:
+        description: Verify generated docs/DESIGN-MAP.md is in sync
+        type: boolean
+        required: false
+        default: true
+      doc_path:
+        description: Relative path to generated Design Map Markdown document
+        type: string
+        required: false
+        default: 'docs/DESIGN-MAP.md'
+      node_version:
+        description: Node.js version to run design-map
+        type: string
+        required: false
+        default: '24'
+      design_map_ref:
+        description: Optional git ref or commit SHA of thisisjun786/daedalus
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+jobs:
+  design-map-check:
+    name: Design Map Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Prepare design-map toolkit
+        id: kit
+        shell: bash
+        env:
+          CURRENT_REPO: ${{ github.repository }}
+          REQUESTED_REF: ${{ inputs.design_map_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$CURRENT_REPO" = "thisisjun786/daedalus" ]; then
+            echo "kit_dir=${GITHUB_WORKSPACE}" >> "$GITHUB_OUTPUT"
+            echo "resolved_ref=local" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # GITHUB_WORKFLOW_REF identifies the caller workflow (e.g. refs/pull/<n>/merge),
+          # never the called reusable workflow, so default to main unless pinned via design_map_ref.
+          REF="${REQUESTED_REF:-main}"
+
+          KIT_DIR="${RUNNER_TEMP}/design-map-kit"
+          rm -rf "$KIT_DIR"
+          mkdir -p "$KIT_DIR"
+          git -C "$KIT_DIR" init -q
+          git -C "$KIT_DIR" remote add origin "https://github.com/thisisjun786/daedalus.git"
+          git -C "$KIT_DIR" fetch --depth 1 origin "$REF"
+          git -C "$KIT_DIR" checkout -q FETCH_HEAD
+
+          echo "kit_dir=${KIT_DIR}" >> "$GITHUB_OUTPUT"
+          echo "resolved_ref=${REF}" >> "$GITHUB_OUTPUT"
+
+      - name: Run design-map check
+        shell: bash
+        env:
+          KIT_DIR: ${{ steps.kit.outputs.kit_dir }}
+          RESOLVED_REF: ${{ steps.kit.outputs.resolved_ref }}
+          TARGET_DIR: ${{ inputs.dir }}
+          CHECK_DOC: ${{ inputs.check_doc }}
+          DOC_PATH: ${{ inputs.doc_path }}
+        run: |
+          set -euo pipefail
+          args=(check --dir "$TARGET_DIR" --doc "$DOC_PATH")
+          if [ "$CHECK_DOC" = "true" ]; then
+            args+=(--check-doc)
+          fi
+
+          set +e
+          OUTPUT="$(node "${KIT_DIR}/bin/design-map.mjs" "${args[@]}" 2>&1)"
+          STATUS=$?
+          set -e
+
+          printf '%s\n' "$OUTPUT"
+
+          {
+            echo "### Design Map Check"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            if [ "$STATUS" -eq 0 ]; then
+              echo "| Status | **PASS** |"
+            else
+              echo "| Status | **FAIL** |"
+            fi
+            echo "| Directory | \`${TARGET_DIR}\` |"
+            echo "| Check doc | \`${CHECK_DOC}\` (\`${DOC_PATH}\`) |"
+            echo "| Toolkit ref | \`${RESOLVED_REF}\` |"
+            echo ""
+            echo '```text'
+            printf '%s\n' "$OUTPUT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit "$STATUS"

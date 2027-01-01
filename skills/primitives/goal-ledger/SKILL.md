@@ -1,0 +1,39 @@
+---
+name: goal-ledger
+description: "Use when running a Design-Map-driven milestone cycle or /goal loop: midpoint reality check, re-dialogue, locking a private goal ledger outside git, driving wave PRs with daedalus goal next/brief, and scoring pass/fail exit gates. Refuses to run on repositories without .design-map/."
+---
+
+Drive a closed-loop milestone cycle anchored to `.design-map/` using executable `daedalus goal` invariants instead of hand-written Markdown ledgers.
+
+## Goal
+
+Eliminate dropped milestone cards, stale hand-maintained ledgers, missing `Door / Playbook:` briefs, and public-repo leaks of private T3 links or hostnames. Every invariant is enforced by the `daedalus goal` CLI; this skill owns only the human judgment, re-dialogue, and wave coordination around it.
+
+## Workflow
+
+1. **Hard gate - require `.design-map/`:** Run `daedalus check` (or `design-map check`) on the target repository first. If `.design-map/map.json` is missing, stop immediately, tell the user this workflow requires a Design Map, and suggest running `daedalus init` first. Never fall back to ad-hoc Markdown on repos without `.design-map/`.
+2. **Midpoint reality audit (read-only):** When starting or re-entering a milestone cycle, Call the Skill tool with "swarm" in read-only mode to compare `.design-map/map.json`, `decisions.json`, open GitHub issues/PRs, and live code. Surface incomplete cards, broken assumptions, and stale open issues.
+3. **Re-dialogue & scope lock:** Resolve surviving product, UX, or priority forks with the user (one question per turn), then lock the private ledger outside git via `daedalus goal init --milestone <id>` (default `~/.local/share/t3-workflow/goals/<project>.json`). Classify every incomplete milestone card as exactly one of `do` (track IDs), `move` (target milestone), or `external` (reason), define track dependencies (`after`), `door`/`playbook`/`harden`, `writes`, and checkable exit `gates`.
+4. **Validate before launching:** Run `daedalus goal check --gh`. Fix every error (missing/duplicate card, cycle, drift against `main`, invalid refs) before launching any execution session. Review non-blocking file-overlap and GitHub issue warnings explicitly.
+5. **Drive waves to completion (execute / `/goal` mode):**
+   - Run `daedalus goal next --gh` to list tracks whose predecessors are `MERGED` and whose mapped cards are `aligned`.
+   - Always land `Wave 0` (constitutional ADR / `.design-map/` updates and stale issue cleanup) before dispatching tracks that depend on updated rules.
+   - For each ready track, compile the launch brief with `daedalus goal brief <track-id>` (guarantees `Door / Playbook:` first line, 3-layer SSOT pointers, and zero private-path leaks) and launch via `swarm` Tier 2 PR team-lead sessions (pairing core merged units with trailing `harden` tracks per `swarm`).
+   - After each PR confirms `MERGED` on GitHub, update the track's `pr` and `merged` fields in the private ledger and re-run `daedalus goal check` and `daedalus goal next --gh`.
+6. **Final scoring & next re-dialogue:** When all tracks finish, run `daedalus goal check --final --gh` to prove every `do` card is `verified` with a real `main` commit, every `move` card moved, and every exit gate has verified proof. Present the midpoint report and open the next re-dialogue when requested.
+
+## Rules
+
+- Strictly refuse to activate on repositories without `.design-map/map.json`; never invent a parallel Markdown ledger.
+- Never store the goal ledger file inside a git repository; keep private thread links, PR tracking, and host notes strictly in the external private ledger (`~/.local/share/t3-workflow/goals/`).
+- Never copy card status, `done_when` text, wave numbers, or completion percentages into prose; always compute live state via `daedalus goal check` and `daedalus goal next`.
+- Under read-only doors (`fu`, `fw`, `fc`), stop after Step 4 (validated ledger and readiness plan) without launching PRs or editing repository files.
+- Never bypass `daedalus goal brief` private-leak failures or mark a track merged before GitHub confirms `MERGED`.
+
+## Verification
+
+Before reporting a checkpoint or completion, confirm:
+
+1. `daedalus check` and `daedalus goal check` (plus `--final` at cycle end) exited `0` with observed output.
+2. Every launched track used a `daedalus goal brief` output with a valid `Door / Playbook:` header and zero private-leak errors.
+3. No private ledger file, thread link, or local path was written inside the target git repository.
