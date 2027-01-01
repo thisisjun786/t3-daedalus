@@ -341,6 +341,76 @@ describe('design-map check', () => {
     }
   });
 
+  it('enforces done_when evidence suffixes ((test), (check), (file)) across mechanism and pillar', () => {
+    const root = createValidRepo();
+    try {
+      const mapPath = join(root, '.design-map/map.json');
+      const baseMap = JSON.parse(readFileSync(mapPath, 'utf8'));
+      const mechIdx = baseMap.items.findIndex((i) => i.kind === 'mechanism');
+      const pillarIdx = baseMap.items.findIndex((i) => i.kind === 'pillar');
+      assert.ok(mechIdx >= 0 && pillarIdx >= 0);
+
+      // 1. Mechanism allows (test) + (file); pillar allows (test), (check), and (file)
+      const validMixed = structuredClone(baseMap);
+      validMixed.items[mechIdx].done_when = [
+        '배치 도구 완료 전 조기 종료를 차단한다 (test)',
+        '스키마 산출물이 저장소에 커밋된다 (file)',
+      ];
+      validMixed.items[pillarIdx].done_when = [
+        '경계 규칙 문서가 최신 상태로 유지된다 (file)',
+        '경계 외 중복 파싱이 없음을 정적 검사로 확인한다 (check)',
+      ];
+      writeJson(mapPath, validMixed);
+      assert.equal(checkDesignMap(root).mechanisms, 1);
+
+      // 2. Mechanism rejects (file)-only without at least one (test)
+      const mechFileOnly = structuredClone(baseMap);
+      mechFileOnly.items[mechIdx].done_when = [
+        '산출물 A가 저장소에 존재한다 (file)',
+        '산출물 B가 저장소에 존재한다 (file)',
+      ];
+      writeJson(mapPath, mechFileOnly);
+      assert.throws(
+        () => checkDesignMap(root),
+        (err) => {
+          assert.ok(err instanceof DesignMapError);
+          assert.match(err.message, /mechanism must include at least one "\(test\)" check/);
+          return true;
+        },
+      );
+
+      // 3. Mechanism rejects (check) and missing suffix
+      for (const bad of ['Works (check)', 'Works']) {
+        const mechBad = structuredClone(baseMap);
+        mechBad.items[mechIdx].done_when[0] = bad;
+        writeJson(mapPath, mechBad);
+        assert.throws(
+          () => checkDesignMap(root),
+          (err) => {
+            assert.ok(err instanceof DesignMapError);
+            assert.match(err.message, /mechanism checks must end with "\(test\)" or "\(file\)"/);
+            return true;
+          },
+        );
+      }
+
+      // 4. Pillar rejects missing/unknown suffix
+      const pillarBad = structuredClone(baseMap);
+      pillarBad.items[pillarIdx].done_when[1] = 'Reviewed';
+      writeJson(mapPath, pillarBad);
+      assert.throws(
+        () => checkDesignMap(root),
+        (err) => {
+          assert.ok(err instanceof DesignMapError);
+          assert.match(err.message, /pillar checks must end with "\(test\)", "\(check\)", or "\(file\)"/);
+          return true;
+        },
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('fails on uncovered Cargo workspace crate drift and passes when covered', () => {
     const root = createValidRepo({ workspace: 'cargo' });
     try {

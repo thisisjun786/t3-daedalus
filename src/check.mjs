@@ -479,15 +479,22 @@ export function checkLoadedDesignMap(
       if (!Array.isArray(item.done_when) || item.done_when.length < dwMin || item.done_when.length > dwMax) {
         errors.push(`${label}.done_when: must have ${dwMin}..${dwMax} entries`);
       } else {
+        let hasMechanismTest = false;
         for (const x of item.done_when) {
           checkText(x, policy.max_bullet_chars, `${label}.done_when`, errors);
           if (typeof x === 'string') {
-            if (item.kind === 'mechanism' && !x.endsWith('(test)')) {
-              errors.push(`${label}.done_when: mechanism checks must end with "(test)": ${x}`);
-            } else if (item.kind === 'pillar' && !x.endsWith('(test)') && !x.endsWith('(check)')) {
-              errors.push(`${label}.done_when: pillar checks must end with "(test)" or "(check)": ${x}`);
+            const isTest = x.endsWith('(test)');
+            const isFile = x.endsWith('(file)');
+            if (isTest) hasMechanismTest = true;
+            if (item.kind === 'mechanism' && !isTest && !isFile) {
+              errors.push(`${label}.done_when: mechanism checks must end with "(test)" or "(file)": ${x}`);
+            } else if (item.kind === 'pillar' && !isTest && !x.endsWith('(check)') && !isFile) {
+              errors.push(`${label}.done_when: pillar checks must end with "(test)", "(check)", or "(file)": ${x}`);
             }
           }
+        }
+        if (item.kind === 'mechanism' && !hasMechanismTest) {
+          errors.push(`${label}.done_when: mechanism must include at least one "(test)" check`);
         }
       }
 
