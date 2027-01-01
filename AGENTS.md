@@ -1,6 +1,6 @@
-# daedalus Authoring Guide
+# t3-daedalus (Daedalus for T3) Authoring Guide
 
-`daedalus` is the unified engineering harness for the Psyche ecosystem (destined to live inside **Larnax**). It combines:
+`t3-daedalus` (`thisisjun786/t3-daedalus`) is the active **Daedalus for T3 Code** unified engineering harness (ahead of the canonical LINA / **Larnax**-integrated edition; CLI commands stay `daedalus`, `ddl`, and `design-map`). It combines:
 1. **Four cognitive entry doors** (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena suffixes) routing **36 shared, door-agnostic primitives** (40 skills total, including `devkit` with 25 principles + 19 T3 playbooks, `harden`, and `goal-ledger`).
 2. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, and `design-map` compatibility alias — zero-dependency Node.js `>=22` ESM): drift checker, real git commit proof verification, anti-shallow brief compiler, hardened `goal` ledger engine, self-hosted multi-project web hub, and reusable GitHub Actions CI kit.
 

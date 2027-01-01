@@ -1,15 +1,17 @@
-# daedalus
+# t3-daedalus (Daedalus for T3)
 
-**The blueprint and wings for Icarus.**
+**The blueprint and wings for Icarus — T3 Code edition.**
 
-`daedalus` is the unified, zero-dependency engineering harness combining:
+> **Edition note:** `thisisjun786/t3-daedalus` is the active standalone **Daedalus for T3 Code** harness (CLI commands stay `daedalus`, `ddl`, and `design-map`). When the LINA / **Larnax**-integrated edition becomes canonical, this repository serves as the T3 Code bridge and reference implementation.
+
+`t3-daedalus` is the unified, zero-dependency engineering harness combining:
 1. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, `design-map` compat alias) — strict `.design-map/` drift & git-commit proof checker, hardened milestone `goal` ledger engine, anti-shallow brief compiler, self-hosted 2-tab multi-project web hub, and 6 SHA-pinned reusable GitHub Actions workflows.
 2. **40 Cross-Runtime Agent Skills** — 4 cognitive entry doors (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena) routing **36 shared primitives** adapted from **xQc prompting loops**, **Paperthin verification skills**, and **Lauren Tan's pstack engineering kit** (25 principles + 19 T3-adapted playbooks), plus `harden` and Design-Map-gated `goal-ledger`.
 
 ## Architecture
 
 ```text
-daedalus/
+t3-daedalus/
 ├── bin/               daedalus.mjs · design-map.mjs (compat shim)
 ├── src/               Zero-dep Node >=22 ESM engine (schema, check, goal, brief, build, issue, hub, ci-kit)
 ├── tests/             Node built-in test runner (`npm test`)

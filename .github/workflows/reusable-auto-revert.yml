@@ -21,7 +21,7 @@ on:
         required: false
         default: 'main'
       design_map_ref:
-        description: Optional git ref or commit SHA of thisisjun786/daedalus
+        description: Optional git ref or commit SHA of thisisjun786/t3-daedalus
         type: string
         required: false
         default: ''
@@ -61,7 +61,7 @@ jobs:
           REQUESTED_REF: ${{ inputs.design_map_ref }}
         run: |
           set -euo pipefail
-          if [ "$CURRENT_REPO" = "thisisjun786/daedalus" ]; then
+          if [ "$CURRENT_REPO" = "thisisjun786/t3-daedalus" ]; then
             echo "kit_dir=${GITHUB_WORKSPACE}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -74,7 +74,7 @@ jobs:
           rm -rf "$KIT_DIR"
           mkdir -p "$KIT_DIR"
           git -C "$KIT_DIR" init -q
-          git -C "$KIT_DIR" remote add origin "https://github.com/thisisjun786/daedalus.git"
+          git -C "$KIT_DIR" remote add origin "https://github.com/thisisjun786/t3-daedalus.git"
           git -C "$KIT_DIR" fetch --depth 1 origin "$REF"
           git -C "$KIT_DIR" checkout -q FETCH_HEAD
 

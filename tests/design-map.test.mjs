@@ -195,12 +195,12 @@ describe('design-map init', () => {
       assert.match(workflowYaml, /^permissions: \{\}$/m);
       assert.ok(
         workflowYaml.includes(
-          `uses: thisisjun786/daedalus/.github/workflows/reusable-lint-workflows.yml@${REUSABLE_WORKFLOW_PIN} # v0.2.0`,
+          `uses: thisisjun786/t3-daedalus/.github/workflows/reusable-lint-workflows.yml@${REUSABLE_WORKFLOW_PIN} # v0.2.1`,
         ),
       );
       assert.ok(
         workflowYaml.includes(
-          `uses: thisisjun786/daedalus/.github/workflows/reusable-design-map.yml@${REUSABLE_WORKFLOW_PIN} # v0.2.0`,
+          `uses: thisisjun786/t3-daedalus/.github/workflows/reusable-design-map.yml@${REUSABLE_WORKFLOW_PIN} # v0.2.1`,
         ),
       );
       assert.doesNotMatch(workflowYaml, /@main\b/);

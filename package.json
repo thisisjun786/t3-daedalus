@@ -1,7 +1,7 @@
 {
-  "name": "daedalus",
-  "version": "0.2.0",
-  "description": "Design Map, anti-shallow agent briefs, and a hardened goal ledger for multi-agent delivery.",
+  "name": "t3-daedalus",
+  "version": "0.2.1",
+  "description": "Daedalus for T3 Code — Design Map, anti-shallow agent briefs, 40 cross-runtime skills, and a hardened goal ledger.",
   "license": "MIT",
   "type": "module",
   "engines": {
