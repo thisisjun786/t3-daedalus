@@ -68,12 +68,12 @@ const isCite = (v) => isLocation(v) || (isLine(v) && CITE_RE.test(v));
 /** Stable text of a JSON value. Object key order carries no meaning. */
 const canonical = (v) => JSON.stringify(v ?? null, (_, x) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 const same = (a, b) => canonical(a) === canonical(b);
-/** Two findings are the same defect only when cause, item and place all match. Case can be the whole difference. */
-const defectKey = (f) => JSON.stringify([f.root_cause.trim().replace(/\s+/g, ' '), f.ref, f.location]);
+/** Two findings are the same defect only when cause, item and place all match. Case or spacing can be the whole difference. */
+const defectKey = (f) => JSON.stringify([f.root_cause, f.ref, f.location]);
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 /** "10", 10 and "10.0" are one measurement. */
-const measure = (v) => String(v).trim().replace(/\d+(?:\.\d+)?/g, (n) => String(Number(n)));
+const measure = (v) => String(v).trim().replace(/(?<![\d.])(?:\d+(?:\.\d+)?|\.\d+)(?![\d.])/g, (n) => String(Number(n)));
 const isMeasure = (v) => Number.isFinite(v) || (isText(v) && /\d/.test(v));
 
 function fail(message, code = 'AUDIT_INVALID') {
@@ -522,8 +522,12 @@ export function evaluateAudit(state) {
     const verdicts = of(state.adjudications, wave);
     for (const v of verdicts) need(['before', 'during'].includes(v.phase), `adjudication ${wave}: phase must be before or during`);
     // A finding confirmed after the loop stopped reopens the question before the next wave is planned.
-    applyAll(verdicts.filter((v) => v.phase === 'before'), `adjudication ${wave}`);
-    const late = registry.settleCore();
+    // Each record counts on its own: no wave groups them, so a rejection and a later re-confirmation must not cancel out.
+    let late = 0;
+    for (const v of verdicts.filter((r) => r.phase === 'before')) {
+      applyAll([v], `adjudication ${wave}`);
+      late += registry.settleCore();
+    }
     if (late) {
       resetStreak();
       ctx.prevNewCore = late;

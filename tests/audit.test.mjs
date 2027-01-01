@@ -176,7 +176,7 @@ describe('atomic wave convergence', () => {
   });
 
   it('counts one defect reported by four passes as one new core drift', () => {
-    const separate = (ids) => ids.map((id) => confirm([id], { root_cause: 'resume  reads stale order ' }));
+    const separate = (ids) => ids.map((id) => confirm([id], { root_cause: 'resume reads stale order' }));
     const merged = (ids) => [confirm(ids, { root_cause: 'resume reads stale order' })];
     for (const verdicts of [separate, merged]) {
       const state = stateOf();
@@ -246,12 +246,13 @@ describe('atomic wave convergence', () => {
     const cause = evaluateAudit(state).findings[0].root_cause;
     state.adjudications.push(adjudication(state, 2, [{ update: 'D01', status: 'rejected', reason: 'not-reproduced', cite: 'cmd: npm test' }]));
     runWave(state);
-    state.passes.push(pass(state, 3, 'Z', [raw('b', { ref: 'core/b' }), raw('path /foo'), raw('path /Foo')]));
+    state.passes.push(pass(state, 3, 'Z', [raw('b', { ref: 'core/b' }), raw('path /foo'), raw('path /Foo'), raw('spaced')]));
     state.adjudications.push(adjudication(state, 3, [
       confirm(['3:Z:1'], { root_cause: cause }), confirm(['3:Z:2'], { root_cause: 'drops /foo' }), confirm(['3:Z:3'], { root_cause: 'drops /Foo' }),
+      confirm(['3:Z:4'], { root_cause: 'drops  /Foo' }),
     ]));
     const live = evaluateAudit(state);
-    assert.deepEqual([live.waves[2].new_core, live.status, live.streak], [3, 'active', 0]);
+    assert.deepEqual([live.waves[2].new_core, live.status, live.streak], [4, 'active', 0]);
   });
 
   it('does not add up two partial Decisions passes', () => {
@@ -376,6 +377,20 @@ describe('zoom-out and stop status', () => {
     assert.equal(runWave(state).status, 'converged');
   });
 
+  it('reopens when a finding rejected after the stop is confirmed again', () => {
+    const state = stateOf();
+    runWave(state, { 'O-L1': 1 });
+    runWave(state);
+    assert.equal(runWave(state).status, 'converged');
+    const after = (v) => state.adjudications.push(adjudication(state, 4, [{ update: 'D01', ...v }], { phase: 'before' }));
+    after({ status: 'rejected', reason: 'not-reproduced', cite: 'cmd: npm test' });
+    assert.equal(evaluateAudit(state).status, 'converged');
+    const { candidates, ...again } = confirm(['x'], { root_cause: 'cause 1:O-L1:1' });
+    after(again);
+    const live = evaluateAudit(state);
+    assert.deepEqual([live.status, live.streak], ['active', 0]);
+  });
+
   it('does not restore a streak by rejecting a confirmed finding', () => {
     const state = stateOf();
     runWave(state, { 'O-L1': 1 });
@@ -465,6 +480,10 @@ describe('bucket guardrails', () => {
 
   it('rejects a better-departure that weakens the contract or lacks proof', () => {
     assert.equal(judge(withDeparture()).bucket, 'better-departure');
+    for (const [before, after] of [['.9', '.09'], ['1.20.3', '1.2.3'], [10, 9]]) {
+      const improvement_proof = { metric: 'seconds', before, after, regression_check: 'suite green' };
+      assert.equal(judge(withDeparture({ improvement_proof })).bucket, 'better-departure');
+    }
     const complete = withDeparture();
     for (const [overrides, pattern] of [
       [{ weakens_contract: true }, /weakens_contract: false/],
