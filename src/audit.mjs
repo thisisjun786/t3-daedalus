@@ -5,12 +5,13 @@ import { dirname, join, resolve } from 'node:path';
 import { probeGitRepo, runGit } from './check.mjs';
 import {
   checkGoal,
-  expandHome,
   findPrivateLeaks,
   loadBlocklist,
   resolveLedgerPath,
-  resolveOutsideGit,
 } from './goal.mjs';
+import { expandHome, resolveOutsideGit } from './private-path.mjs';
+import { checkCoverage } from './qa-proof.mjs';
+import { qaContractEdits, readContractAt } from './qa.mjs';
 import { DESIGN_MAP_DIR, DesignMapError, loadDesignMap, readJsonFile, writeFileAtomic } from './schema.mjs';
 
 // The audit file is an append-only record of receipts. Streaks, waves, finding IDs and the stop status are never
@@ -133,7 +134,7 @@ export function contractEdits(before, after) {
     // Card IDs contain no colon, so a decision can never share an ID with a card.
     edits.push({ id: `contract:decision:${id}`, change, may_weaken: change !== 'added' && reworded, fields });
   }
-  return edits;
+  return [...edits, ...qaContractEdits(before.qa, after.qa)];
 }
 
 function readTree(root, sha) {
@@ -151,7 +152,7 @@ function readTree(root, sha) {
       return fail(`Cannot read ${DESIGN_MAP_DIR}/${file} at ${sha.slice(0, 12)}: ${err.message}`, 'GIT_FAILED');
     }
   };
-  return { map: read('map.json'), decisions: read('decisions.json') };
+  return { map: read('map.json'), decisions: read('decisions.json'), qa: readContractAt(root, sha).qa };
 }
 
 // ---------------------------------------------------------------------------
@@ -316,7 +317,7 @@ function checkDeparture(f, state, label) {
 function checkUnweakened(reports, state, label) {
   const targets = reports.flatMap((r) => [r.ref, r.requirement]).filter(Boolean);
   const weakened = state.contract_edits.find((e) => {
-    const id = e.id.slice('contract:'.length);
+    const id = e.id.replace(/^(?:contract|qa):/, '');
     return e.may_weaken && targets.some((t) => t === e.id || t === id || t.startsWith(`${id}.`));
   });
   need(
@@ -739,6 +740,20 @@ function requirementRefs(map, decisions, gates) {
   return [...refs];
 }
 
+/** An audit of a QA-enabled repository starts from a full offline run at the pinned commit. Its verdicts are warnings. */
+function checkSuiteReceipts(root, sha, { gh, runGh }) {
+  const res = checkCoverage(root, { target: sha, scope: 'full', exact: true, gh, runGh });
+  need(
+    !res.missing.length,
+    `Missing full-suite offline QA receipts at ${sha.slice(0, 12)}:\n${res.missing.map((s) => `  - ${s.id} [${s.lane}] ${s.reason}`).join('\n')}\nRun \`daedalus qa run --scope full --sign <signer>\` at this commit, then open again`,
+    'QA_RECEIPTS_MISSING',
+  );
+  return [
+    ...res.warnings,
+    ...res.verdicts.filter((v) => v.state !== 'PASS').map((v) => `QA scenario ${v.id} is ${v.state} at the pinned commit`),
+  ];
+}
+
 export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, max, gh = true, runGh, now = new Date() } = {}) {
   const passes = parseMax(max);
   const { root, map } = loadDesignMap(dir);
@@ -757,10 +772,13 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
   const raw = readFileSync(path);
   const baseline = checkGoal(dir, { ledger: ledgerPath, gh, ...(runGh && { runGh }) });
   // GitHub lookups take a while. Freeze exactly the ledger that was checked.
-  need(existsSync(path) && readFileSync(path).equals(raw), 'The goal ledger changed while it was being checked. Run open again', 'LEDGER_CHANGED');
+  const assertUnmoved = () => {
+    need(existsSync(path) && readFileSync(path).equals(raw), 'The goal ledger changed while it was being checked. Run open again', 'LEDGER_CHANGED');
+    need(readHead() === sha, 'HEAD moved while the baseline was being checked. Run open again', 'HEAD_MOVED');
+  };
+  assertUnmoved();
   const ledger = JSON.parse(raw.toString('utf8'));
 
-  need(readHead() === sha, 'HEAD moved while the baseline was being checked. Run open again', 'HEAD_MOVED');
   const status = runGit(root, ['status', '--porcelain', '--untracked-files=all']);
   need(status.ok, `git status failed: ${status.stderr}`, 'GIT_FAILED');
   const mapStatus = runGit(root, ['status', '--porcelain', '--untracked-files=all', '--', DESIGN_MAP_DIR]);
@@ -775,6 +793,10 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
   if (passes < 5) warnings.push(`a budget of ${passes} cannot converge: four lenses and one zoom-out need 5 passes`);
   const after = readTree(root, sha);
   need(after.map && after.decisions, `HEAD has no committed ${DESIGN_MAP_DIR}/`, 'GIT_FAILED');
+  if (after.qa?.config !== undefined) {
+    warnings.push(...checkSuiteReceipts(root, sha, { gh, runGh }));
+    assertUnmoved();
+  }
   const before = readTree(root, ledger.base);
   if (!before.map) warnings.push('the ledger base has no design map, so contract edits since base are unknown');
 

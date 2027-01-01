@@ -32,11 +32,13 @@ const FEATURE_ID_RE = /^[a-z0-9][a-z0-9_-]*$/;
 const SCENARIO_ID_RE = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const FEATURE_FILE_RE = /^\.design-map\/qa\/features\/([^/]+)\.json$/;
 const MAX_TEXT = 500;
+const MAX_TIMEOUT_S = 86_400;
 
 const list = (value) => (Array.isArray(value) ? value : []);
 /** Safe to interpolate whatever JSON put there. */
 const show = (value) => (typeof value === 'string' ? value : JSON.stringify(value));
 const isText = (value) => typeof value === 'string' && value.trim().length > 0;
+const proofOf = (qa, lane) => (isPlainObject(qa?.config?.lanes) && Object.hasOwn(qa.config.lanes, lane) ? qa.config.lanes[lane]?.proof : undefined);
 
 function fail(message, code = 'QA_FAILED') {
   throw new DesignMapError(message, { code });
@@ -153,8 +155,8 @@ function checkConfig(config, { cards, errors }) {
         if (!Array.isArray(lane.runner)) errors.push(`${label}.runner: must be "prompt" or a non-empty argument array`);
         else checkTextList(lane.runner, `${label}.runner`, errors);
       }
-      if (lane.timeout_s !== undefined && !(Number.isInteger(lane.timeout_s) && lane.timeout_s > 0)) {
-        errors.push(`${label}.timeout_s: must be a positive integer`);
+      if (lane.timeout_s !== undefined && !(Number.isInteger(lane.timeout_s) && lane.timeout_s > 0 && lane.timeout_s <= MAX_TIMEOUT_S)) {
+        errors.push(`${label}.timeout_s: must be a positive integer up to ${MAX_TIMEOUT_S}`);
       }
     }
   }
@@ -319,13 +321,13 @@ export function validateQa(qa, map) {
 // Git snapshots. Any git failure throws: an empty change set must never stand in for an unreadable one.
 // ---------------------------------------------------------------------------
 
-function git(root, args) {
+export function gitText(root, args) {
   const res = runGit(root, args);
   if (!res.ok) fail(`git ${args[0]} failed: ${res.stderr || 'no output'}${shallowHint(root)}`, 'GIT_FAILED');
   return res.stdout;
 }
 
-function resolveRef(root, ref, label) {
+export function resolveRef(root, ref, label) {
   // A leading dash would be read as an option.
   if (!isText(ref) || ref.startsWith('-')) fail(`Expected a git ref for --${label}`, 'GIT_FAILED');
   const res = runGit(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
@@ -336,15 +338,16 @@ function resolveRef(root, ref, label) {
   return sha;
 }
 
-function snapshotAt(root, sha) {
+/** The committed map, decisions and QA contract, read from git objects only. `qa` is null before adoption. */
+export function readContractAt(root, sha) {
   const files = new Map();
-  for (const line of git(root, ['ls-tree', '-r', '-z', sha, '--', `${DESIGN_MAP_DIR}/`]).split('\0').filter(Boolean)) {
+  for (const line of gitText(root, ['ls-tree', '-r', '-z', sha, '--', `${DESIGN_MAP_DIR}/`]).split('\0').filter(Boolean)) {
     const tab = line.indexOf('\t');
     files.set(line.slice(tab + 1), line.slice(0, tab).split(' ')[2]);
   }
   const read = (path) => {
     if (!files.has(path)) return undefined;
-    const text = git(root, ['cat-file', 'blob', files.get(path)]);
+    const text = gitText(root, ['cat-file', 'blob', files.get(path)]);
     try {
       return JSON.parse(text);
     } catch (err) {
@@ -361,9 +364,18 @@ function snapshotAt(root, sha) {
   };
 }
 
+export function assertValidContract(contract, sha) {
+  const invalid = validateQa(contract.qa, contract.map);
+  if (invalid.length) {
+    throw new DesignMapError(`QA contract is invalid at ${sha.slice(0, 12)}:\n${invalid.map((e) => `  - ${e}`).join('\n')}`, {
+      code: 'VALIDATION_FAILED', issues: invalid,
+    });
+  }
+}
+
 /** Changed paths relative to `root`. A rename contributes both its old and its new path. */
 function changesBetween(root, base, head) {
-  const fields = git(root, [
+  const fields = gitText(root, [
     'diff-tree', '-r', '-z', '-M', '--raw', '--relative', '--no-ext-diff', '--ignore-submodules=none', base, head,
   ]).split('\0');
   const paths = new Set();
@@ -443,7 +455,7 @@ function newChangedDecisions(base, head) {
 const inProse = (d, id) => [d.title, d.now, d.was].some((text) => mentions(text, id));
 const namesCard = (d, id) => list(d.item_ids).includes(id) || inProse(d, id);
 
-function scenarioWeakenings(before, after) {
+function scenarioWeakenings(before, after, baseQa, headQa) {
   if (!after) return [{ rule: 'scenario-removed', what: 'was deleted or renamed' }];
   const out = [];
   const removed = list(before.cards).filter((id) => !linksTo(after, id));
@@ -454,8 +466,32 @@ function scenarioWeakenings(before, after) {
   if (before.core === true && after.core !== true) out.push({ rule: 'scenario-core-removed', what: 'is no longer core' });
   const engines = list(before.requires_engines).filter((e) => !list(after.requires_engines).includes(e));
   if (engines.length) out.push({ rule: 'scenario-engines-shrunk', what: `no longer requires ${engines.join(', ')}` });
+  // A deleted config is its own regression, so it is not repeated for every scenario.
+  if (headQa?.config !== undefined && proofOf(baseQa, before.lane) === 'signed' && proofOf(headQa, after.lane) !== 'signed') {
+    out.push({ rule: 'scenario-proof-downgraded', what: 'no longer needs a signed receipt' });
+  }
   if (before.gap === undefined && after.gap !== undefined) out.push({ rule: 'scenario-gap-opened', what: 'went from PASS to GAP' });
   return out;
+}
+
+/** Every scenario that changed between two contracts, in the shape the drift audit records. */
+export function qaContractEdits(baseQa, headQa) {
+  const index = (qa) => new Map(qaScenarios(qa).map(({ scenario }) => [scenario.id, scenario]));
+  const [before, after] = [index(baseQa), index(headQa)];
+  const edits = [];
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const [a, b] = [before.get(id), after.get(id)];
+    const fields = {};
+    for (const key of SCENARIO_KEYS) {
+      if (key !== 'id' && !isDeepStrictEqual(a?.[key], b?.[key])) fields[key] = { before: a?.[key] ?? null, after: b?.[key] ?? null };
+    }
+    const weaker = a ? scenarioWeakenings(a, b, baseQa, headQa) : [];
+    if (a && b && !Object.keys(fields).length && !weaker.length) continue;
+    // A changed action, proof text or gap can hide a weaker promise that no rule recognizes.
+    const reworded = a && (['input', 'expect', 'entry'].some((k) => fields[k]) || (fields.gap && b?.gap !== undefined));
+    edits.push({ id: `qa:${id}`, change: !a ? 'added' : !b ? 'removed' : 'edited', may_weaken: Boolean(weaker.length || reworded), fields });
+  }
+  return edits;
 }
 
 function contractRegressions(base, head, touched) {
@@ -507,7 +543,7 @@ function contractRegressions(base, head, touched) {
 
   const after = new Map(scenarios.map((s) => [s.id, s]));
   for (const { scenario } of qaScenarios(base.qa)) {
-    for (const { rule, what, cards } of scenarioWeakenings(scenario, after.get(scenario.id))) {
+    for (const { rule, what, cards } of scenarioWeakenings(scenario, after.get(scenario.id), base.qa, head.qa)) {
       const affected = cards ?? list(scenario.cards);
       const approved = approvals.some((d) => inProse(d, scenario.id)) ||
         (affected.length > 0 && affected.every((id) => approvals.some((d) => namesCard(d, id))));
@@ -532,30 +568,26 @@ export function parsePrior(data) {
 }
 
 /**
- * Select the offline scenarios that a change makes due, and list contract regressions.
+ * Select the scenarios that a change makes due, and list contract regressions. Only the offline tier is selected unless
+ * `tiers` says otherwise, so a routine run can never reach a paid one.
  * The comparison starts at the merge base, so unrelated progress on the base branch is not read as a deletion.
  */
-export function computeDue(root, { base: baseRef, head: headRef = 'HEAD', prior = [] } = {}) {
+export function computeDue(root, { base: baseRef, head: headRef = 'HEAD', prior = [], tiers = ['offline'] } = {}) {
   if (probeGitRepo(root) !== 'repo') fail('qa due needs a git repository and the git executable', 'GIT_FAILED');
   const baseSha = resolveRef(root, baseRef, 'base');
   const headSha = resolveRef(root, headRef, 'head');
-  const mergeBase = git(root, ['merge-base', baseSha, headSha]).trim();
+  const mergeBase = gitText(root, ['merge-base', baseSha, headSha]).trim();
 
   const { files, submodules } = changesBetween(root, mergeBase, headSha);
-  const base = snapshotAt(root, mergeBase);
-  const head = snapshotAt(root, headSha);
+  const base = readContractAt(root, mergeBase);
+  const head = readContractAt(root, headSha);
   if (!head.map) fail(`No ${DESIGN_MAP_DIR}/map.json at ${headSha.slice(0, 12)}`, 'MISSING_FILE');
   const adopted = head.qa?.config !== undefined;
   if (!adopted && base.qa?.config === undefined) {
     fail(`No ${QA_CONFIG_PATH} at ${headSha.slice(0, 12)}. Run \`daedalus qa init\` and commit the result`, 'QA_NOT_ADOPTED');
   }
   // With the config deleted there is nothing to validate, and the deletion itself is reported below.
-  const invalid = adopted ? validateQa(head.qa, head.map) : [];
-  if (invalid.length) {
-    throw new DesignMapError(`QA contract is invalid at ${headSha.slice(0, 12)}:\n${invalid.map((e) => `  - ${e}`).join('\n')}`, {
-      code: 'VALIDATION_FAILED', issues: invalid,
-    });
-  }
+  if (adopted) assertValidContract(head, headSha);
 
   const sides = [base, head];
   const all = qaScenarios(head.qa);
@@ -597,7 +629,7 @@ export function computeDue(root, { base: baseRef, head: headRef = 'HEAD', prior 
   const fileSet = new Set(files);
   const priorSet = new Set(prior);
   const due = [];
-  for (const { feature, scenario } of offline) {
+  for (const { feature, scenario } of all.filter((x) => tiers.includes(x.scenario.tier))) {
     const reasons = [];
     if (scenario.core) reasons.push('core');
     for (const id of list(scenario.cards)) {

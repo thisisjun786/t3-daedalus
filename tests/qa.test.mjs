@@ -302,7 +302,7 @@ describe('qa init', () => {
     assert.equal(readFileSync(path, 'utf8'), before);
   });
 
-  it('creates no key when the contract is invalid or has no signed lane', () => {
+  it('creates no key for an invalid contract, and covers every lane when none is signed', () => {
     const root = repo();
     const keyDir = join(temp(), 'keys');
     write(root, feature('alpha'), '{');
@@ -310,8 +310,8 @@ describe('qa init', () => {
     const ci = repo({ qa: false });
     initQa(ci);
     edit(ci, CONFIG, (c) => { delete c.lanes.live; });
-    assert.throws(() => createSigner(ci, 'owner', { keyDir }), /no lane with proof "signed"/);
     assert.equal(existsSync(keyDir), false);
+    assert.deepEqual(createSigner(ci, 'owner', { keyDir }).signer.lanes, ['offline']);
   });
 
   it('refuses a key location inside a git repository, and an unsafe signer ID', () => {
@@ -600,15 +600,12 @@ describe('qa due contract regressions', () => {
 });
 
 describe('qa CLI surface', () => {
-  it('rejects unknown flags, and exits 2 for commands that do not exist yet', () => {
+  it('rejects unknown flags and unknown commands', () => {
     const root = repo();
     assert.equal(cli(['qa', 'due', '--dir', root]).status, 1);
     assert.match(cli(['qa', 'due', '--base', 'main', '--jsn', '--dir', root]).stderr, /Unknown option '--jsn'/);
-    for (const sub of ['run', 'verify']) {
-      const res = cli(['qa', sub, '--anything']);
-      assert.equal(res.status, 2);
-      assert.match(res.stderr, /not yet implemented/);
-    }
+    for (const sub of ['run', 'verify']) assert.match(cli(['qa', sub, '--anything']).stderr, /Unknown option '--anything'/);
+    assert.equal(cli(['qa', 'walk']).status, 2);
     const swallowed = cli(['qa', 'due', '--base', '--help', '--json', '--dir', root]);
     assert.equal(swallowed.status, 1);
     assert.equal(swallowed.stdout, '');
