@@ -34,6 +34,8 @@ const FEATURE_FILE_RE = /^\.design-map\/qa\/features\/([^/]+)\.json$/;
 const MAX_TEXT = 500;
 
 const list = (value) => (Array.isArray(value) ? value : []);
+/** Safe to interpolate whatever JSON put there. */
+const show = (value) => (typeof value === 'string' ? value : JSON.stringify(value));
 const isText = (value) => typeof value === 'string' && value.trim().length > 0;
 
 function fail(message, code = 'QA_FAILED') {
@@ -99,7 +101,7 @@ function checkTextList(value, label, errors, { allowEmpty = false } = {}) {
 function checkUnique(values, label, errors) {
   const seen = new Set();
   for (const value of values) {
-    if (seen.has(value)) errors.push(`${label}: duplicate entry "${value}"`);
+    if (seen.has(value)) errors.push(`${label}: duplicate entry "${show(value)}"`);
     seen.add(value);
   }
 }
@@ -171,7 +173,7 @@ function checkConfig(config, { cards, errors }) {
     if (!isEd25519Spki(signer.public_key)) errors.push(`${label}.public_key: must be a base64 SPKI Ed25519 public key`);
     checkTextList(signer.lanes, `${label}.lanes`, errors);
     for (const lane of list(signer.lanes)) {
-      if (!Object.hasOwn(config.lanes ?? {}, lane)) errors.push(`${label}.lanes: unknown lane "${lane}"`);
+      if (!Object.hasOwn(config.lanes ?? {}, lane)) errors.push(`${label}.lanes: unknown lane "${show(lane)}"`);
     }
   }
   checkUnique(list(config.signers).map((s) => s?.id), `${at}.signers`, errors);
@@ -184,7 +186,7 @@ function checkConfig(config, { cards, errors }) {
 
   for (const id of list(config.grandfathered)) {
     const card = cards.get(id);
-    if (!card) errors.push(`${at}.grandfathered: unknown card "${id}"`);
+    if (!card) errors.push(`${at}.grandfathered: unknown card "${show(id)}"`);
     else if (card.qa_exempt !== undefined) errors.push(`${at}.grandfathered: "${id}" is already qa_exempt`);
   }
   checkUnique(list(config.grandfathered), `${at}.grandfathered`, errors);
@@ -229,13 +231,13 @@ function checkScenario(scenario, label, { cards, lanes, errors }) {
   if (!Array.isArray(scenario.cards) || !scenario.cards.length) {
     errors.push(`${label}.cards: must be a non-empty array`);
   } else {
-    for (const id of scenario.cards) if (!cards.has(id)) errors.push(`${label}.cards: unknown card "${id}"`);
+    for (const id of scenario.cards) if (!cards.has(id)) errors.push(`${label}.cards: unknown card "${show(id)}"`);
     checkUnique(scenario.cards, `${label}.cards`, errors);
   }
   if (!QA_ENTRIES.includes(scenario.entry)) errors.push(`${label}.entry: must be one of ${QA_ENTRIES.join(', ')}`);
   if (!QA_TIERS.includes(scenario.tier)) errors.push(`${label}.tier: must be one of ${QA_TIERS.join(', ')}`);
   if (typeof scenario.lane !== 'string' || !Object.hasOwn(lanes, scenario.lane)) {
-    errors.push(`${label}.lane: unknown lane "${scenario.lane}"`);
+    errors.push(`${label}.lane: unknown lane "${show(scenario.lane)}"`);
   }
   if (typeof scenario.core !== 'boolean') errors.push(`${label}.core: must be a boolean`);
   if (scenario.requires_engines !== undefined) {
@@ -286,7 +288,7 @@ export function validateQa(qa, map) {
       } else {
         owners.set(scenario.id, at);
       }
-      checkScenario(scenario, `scenario(${scenario.id ?? `${id}#${i}`})`, {
+      checkScenario(scenario, `scenario(${typeof scenario.id === 'string' ? scenario.id : `${id}#${i}`})`, {
         cards, lanes: isPlainObject(config.lanes) ? config.lanes : {}, errors,
       });
     }
@@ -360,20 +362,25 @@ function snapshotAt(root, sha) {
 }
 
 /** Changed paths relative to `root`. A rename contributes both its old and its new path. */
-function changedFiles(root, base, head) {
+function changesBetween(root, base, head) {
   const fields = git(root, [
-    'diff-tree', '-r', '-z', '-M', '--name-status', '--relative', '--no-ext-diff', '--ignore-submodules=none', base, head,
+    'diff-tree', '-r', '-z', '-M', '--raw', '--relative', '--no-ext-diff', '--ignore-submodules=none', base, head,
   ]).split('\0');
   const paths = new Set();
+  const submodules = new Set();
   for (let i = 0; i < fields.length && fields[i] !== '';) {
-    const status = fields[i++];
+    // ":<old mode> <new mode> <old id> <new id> <status>", then one path, or two for a rename.
+    const [oldMode, newMode, , , status = ''] = fields[i++].split(' ');
     const count = /^[RC]\d*$/.test(status) ? 2 : /^[AMDT]$/.test(status) ? 1 : 0;
     const names = fields.slice(i, i + count);
     if (!count || names.length !== count || names.some((n) => !n)) fail(`Unexpected git diff entry "${status}"`, 'GIT_FAILED');
-    for (const name of names) paths.add(name);
+    for (const name of names) {
+      paths.add(name);
+      if (oldMode === ':160000' || newMode === '160000') submodules.add(name);
+    }
     i += count;
   }
-  return [...paths].sort();
+  return { files: [...paths].sort(), submodules };
 }
 
 // ---------------------------------------------------------------------------
@@ -382,8 +389,12 @@ function changedFiles(root, base, head) {
 
 const cleanPath = (path) => posix.normalize(normalizeRepoPath(path));
 
+/** A case-insensitive checkout accepts a live path that Git spells differently, so spelling is folded. */
+const fold = (path) => path.normalize('NFC').toLowerCase();
+
 /** Prefix match, in both directions so that a submodule bump reaches the live paths inside it. */
-function underPath(file, path) {
+function underPath(rawFile, rawPath) {
+  const [file, path] = [fold(rawFile), fold(rawPath)];
   return file === path || file.startsWith(`${path}/`) || path.startsWith(`${file}/`);
 }
 
@@ -400,7 +411,7 @@ function globToRegExp(glob) {
 
 function matchesGlobal(file, pattern) {
   const path = cleanPath(pattern);
-  return underPath(file, path) || (/[*?]/.test(path) && globToRegExp(path).test(file));
+  return underPath(file, path) || (/[*?]/.test(path) && globToRegExp(fold(path)).test(fold(file)));
 }
 
 /** The card's own live paths, or its engine's when it declares none. */
@@ -422,9 +433,11 @@ function mentions(text, id) {
   return new RegExp(`(?<![\\w./-])${escaped}(?![\\w/-]|\\.[\\w])`).test(text);
 }
 
+/** Only a complete entry under an unused ID approves anything. Relabeling an old decision does not. */
 function newChangedDecisions(base, head) {
-  const before = new Map(base.decisions.map((d) => [d.id, d.kind]));
-  return head.decisions.filter((d) => d.kind === 'changed' && before.get(d.id) !== 'changed');
+  const before = new Set(base.decisions.map((d) => d.id));
+  return head.decisions.filter((d) => d.kind === 'changed' && !before.has(d.id) &&
+    [d.id, d.date, d.title, d.now, d.was].every(isText));
 }
 
 const inProse = (d, id) => [d.title, d.now, d.was].some((text) => mentions(text, id));
@@ -481,6 +494,17 @@ function contractRegressions(base, head, touched) {
     }
   }
 
+  // Deleting the card must not be a way around the rule above. Removing it for real takes a decision.
+  const headIds = new Set(headCards.map((c) => c.id));
+  for (const card of baseCards.values()) {
+    if (headIds.has(card.id) || !touched.has(card.id) || card.qa_exempt !== undefined || before.has(card.id)) continue;
+    // A card that had offline scenarios is already guarded by the scenario rules below.
+    if (qaScenarios(base.qa).some(({ scenario: s }) => s.tier === 'offline' && linksTo(s, card.id))) continue;
+    if (!approvals.some((d) => namesCard(d, card.id))) {
+      add('touched-card-deleted', card.id, `"${card.id}" was deleted together with a change to its live paths, without a new "changed" decision naming it`);
+    }
+  }
+
   const after = new Map(scenarios.map((s) => [s.id, s]));
   for (const { scenario } of qaScenarios(base.qa)) {
     for (const { rule, what, cards } of scenarioWeakenings(scenario, after.get(scenario.id))) {
@@ -517,7 +541,7 @@ export function computeDue(root, { base: baseRef, head: headRef = 'HEAD', prior 
   const headSha = resolveRef(root, headRef, 'head');
   const mergeBase = git(root, ['merge-base', baseSha, headSha]).trim();
 
-  const files = changedFiles(root, mergeBase, headSha);
+  const { files, submodules } = changesBetween(root, mergeBase, headSha);
   const base = snapshotAt(root, mergeBase);
   const head = snapshotAt(root, headSha);
   if (!head.map) fail(`No ${DESIGN_MAP_DIR}/map.json at ${headSha.slice(0, 12)}`, 'MISSING_FILE');
@@ -547,6 +571,8 @@ export function computeDue(root, { base: baseRef, head: headRef = 'HEAD', prior 
   const unmapped = [];
   const touched = new Set();
   for (const file of files) {
+    // Paths inside a submodule are not visible here, so any pattern could match one.
+    if (submodules.has(file)) fullReasons.push(`submodule ${file} changed`);
     if (file === QA_CONFIG_PATH) fullReasons.push(`${file} changed`);
     const pattern = globalPaths.find((p) => matchesGlobal(file, p));
     if (pattern) fullReasons.push(`${file} matches global path ${pattern}`);

@@ -222,6 +222,7 @@ describe('static validation', () => {
     broken(feature('alpha'), setScenario('alpha.main', { core: 'yes' }), /core: must be a boolean/);
     broken(feature('alpha'), setScenario('alpha.main', { extra: 1 }), /unknown key "extra"/);
     broken(feature('alpha'), setScenario('alpha.main', { input: { note: 'a@example.com' } }), /forbidden private/);
+    broken(feature('alpha'), setScenario('alpha.main', { id: { toString: 0 }, lane: { toString: 0 }, cards: [{ toString: 0 }] }), /kebab-case or dotted ID/);
     broken(feature('alpha'), (d) => { d.reach = []; }, /reach: must be a non-empty array/);
     broken(feature('alpha'), (d) => { d.scenarios = [null]; }, /scenarios\[0\]: must be an object/);
   });
@@ -299,6 +300,18 @@ describe('qa init', () => {
     assert.equal(again.status, 1);
     assert.match(again.stderr, /Refusing to overwrite/);
     assert.equal(readFileSync(path, 'utf8'), before);
+  });
+
+  it('creates no key when the contract is invalid or has no signed lane', () => {
+    const root = repo();
+    const keyDir = join(temp(), 'keys');
+    write(root, feature('alpha'), '{');
+    assert.throws(() => createSigner(root, 'owner', { keyDir }), /Invalid JSON/);
+    const ci = repo({ qa: false });
+    initQa(ci);
+    edit(ci, CONFIG, (c) => { delete c.lanes.live; });
+    assert.throws(() => createSigner(ci, 'owner', { keyDir }), /no lane with proof "signed"/);
+    assert.equal(existsSync(keyDir), false);
   });
 
   it('refuses a key location inside a git repository, and an unsafe signer ID', () => {
@@ -405,6 +418,36 @@ describe('qa due selection', () => {
     assert.deepEqual(computeDue(inner, { base: 'main' }).changed_files, ['src/alpha/index.mjs']);
   });
 
+  it('matches live and global paths whose case differs from the one Git records', () => {
+    const root = gitRepo();
+    edit(root, MAP, (m) => { m.items[0].live_paths = ['SRC/Alpha']; });
+    edit(root, CONFIG, (c) => { c.global_paths = ['PACKAGE.json']; });
+    git(root, 'checkout', '-q', 'main');
+    commit(root);
+    git(root, 'checkout', '-q', '-B', 'topic');
+    write(root, 'src/alpha/index.mjs', 'changed\n');
+    commit(root);
+    assert.deepEqual(computeDue(root, { base: 'main' }).touched_cards, ['core/alpha']);
+    write(root, 'package.json', '{"a":1}\n');
+    commit(root);
+    assert.equal(computeDue(root, { base: 'main' }).full, true);
+  });
+
+  it('expands to the full offline suite when a submodule pointer moves', () => {
+    const root = gitRepo();
+    const pin = (sha) => {
+      git(root, 'update-index', '--add', '--cacheinfo', `160000,${sha},tools/ext`);
+      git(root, 'commit', '-q', '-m', 'pin');
+    };
+    git(root, 'config', 'diff.ignoreSubmodules', 'all');
+    pin('1'.repeat(40));
+    git(root, 'branch', '-f', 'main');
+    pin('2'.repeat(40));
+    const res = computeDue(root, { base: 'main' });
+    assert.deepEqual(res.full_reasons, ['submodule tools/ext changed']);
+    assert.equal(res.due.length, 3);
+  });
+
   it('fails closed on unreadable git state', () => {
     const root = gitRepo();
     for (const base of ['no-such-ref', '0'.repeat(40), '--all', '']) {
@@ -442,6 +485,8 @@ describe('qa due contract regressions', () => {
     assert.deepEqual(rules(dueAfter((root) => { change(root); decide(root, approval); })), []);
     assert.deepEqual(rules(dueAfter((root) => { change(root); decide(root, { ...approval, kind: 'decided' }); })), expected);
     assert.deepEqual(rules(dueAfter((root) => { change(root); decide(root, { item_ids: ['core/old'] }); })), expected);
+    // An entry that `check` would reject approves nothing.
+    assert.deepEqual(rules(dueAfter((root) => { change(root); decide(root, { ...approval, was: undefined }); })), expected);
   };
   const inFeature = (name, id, patch) => (root) => edit(root, feature(name), (d) => Object.assign(scenarioOf(d, id), patch));
 
@@ -506,6 +551,21 @@ describe('qa due contract regressions', () => {
     regression(inFeature('alpha', 'alpha.main', { cards: ['core/bare'] }), ['scenario-cards-shrunk:alpha.main'], live);
   });
 
+  it('blocks deleting a touched card that never had an offline scenario', () => {
+    regression((root) => {
+      write(root, 'src/bare/index.mjs', 'changed\n');
+      edit(root, MAP, (m) => { m.items = m.items.filter((x) => x.id !== 'core/bare'); });
+    }, ['touched-card-deleted:core/bare'], { now: 'Retired core/bare.' });
+  });
+
+  it('does not accept an old decision relabeled as changed', () => {
+    const res = dueAfter((root) => {
+      edit(root, MAP, (m) => { m.items[0].qa_exempt = 'library-only'; });
+      edit(root, DECISIONS, (d) => Object.assign(d.entries[0], { kind: 'changed', was: 'Before.', item_ids: ['core/alpha'] }));
+    });
+    assert.deepEqual(rules(res), ['exempt-unapproved:core/alpha']);
+  });
+
   it('ignores a decision that the base already had', () => {
     const root = repo();
     decide(root, { item_ids: ['core/alpha'] });
@@ -549,6 +609,10 @@ describe('qa CLI surface', () => {
       assert.equal(res.status, 2);
       assert.match(res.stderr, /not yet implemented/);
     }
+    const swallowed = cli(['qa', 'due', '--base', '--help', '--json', '--dir', root]);
+    assert.equal(swallowed.status, 1);
+    assert.equal(swallowed.stdout, '');
+    assert.equal(cli(['qa', 'due', '--help']).status, 0);
     assert.match(cli(['--help']).stdout, /qa {7}init/);
   });
 });

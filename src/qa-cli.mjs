@@ -64,10 +64,15 @@ One JSON file per user-facing feature, named \`<feature-id>.json\`. Scenario IDs
 A verified card needs at least one \`offline\` scenario and no open \`gap\`.
 `;
 
+function help() {
+  console.log(USAGE);
+  return 0;
+}
+
 function parse(args, options, command) {
   let values;
   try {
-    ({ values } = parseArgs({ args, options: { ...options, dir: { type: 'string' } }, strict: true }));
+    ({ values } = parseArgs({ args, options: { ...options, dir: { type: 'string' }, help: { type: 'boolean', short: 'h' } }, strict: true }));
   } catch (err) {
     throw new DesignMapError(`qa ${command}: ${err.message}`, { code: 'USAGE' });
   }
@@ -75,6 +80,16 @@ function parse(args, options, command) {
     if (value === '') throw new DesignMapError(`Option --${key} requires a value`, { code: 'USAGE' });
   }
   return { ...values, dir: resolve(values.dir ?? process.cwd()) };
+}
+
+/** The declared contract, or null. Throws when it is invalid. */
+function loadValidQa(root, map) {
+  const qa = loadQa(root);
+  const errors = validateQa(qa, map);
+  if (errors.length) {
+    throw new DesignMapError(`QA contract is invalid:\n${errors.map((e) => `  - ${e}`).join('\n')}`, { code: 'VALIDATION_FAILED', issues: errors });
+  }
+  return qa;
 }
 
 /** Load a map that is valid apart from its QA contract. */
@@ -116,6 +131,10 @@ export function initQa(dir) {
 export function createSigner(dir, signer, { keyDir = join(homedir(), '.config/daedalus/qa-keys') } = {}) {
   if (!QA_SLUG_RE.test(signer)) throw new DesignMapError('--signer: expected a kebab-case ID', { code: 'USAGE' });
   const { root, map } = loadValidMap(dir);
+  // Settle everything that can fail before the key exists, because a retry never overwrites it.
+  const qa = loadValidQa(root, map);
+  const lanes = qa ? Object.entries(qa.config.lanes).filter(([, lane]) => lane.proof === 'signed').map(([id]) => id) : ['live'];
+  if (!lanes.length) throw new DesignMapError(`${QA_CONFIG_PATH} has no lane with proof "signed" for a signer to sign`, { code: 'NO_SIGNED_LANE' });
   const path = resolveOutsideGit(join(keyDir, `${map.project.id}-${signer}.pem`), 'QA signing key', 'KEY_IN_REPO');
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -126,19 +145,19 @@ export function createSigner(dir, signer, { keyDir = join(homedir(), '.config/da
     if (err.code === 'EEXIST') throw new DesignMapError(`Refusing to overwrite an existing signing key: ${path}`, { code: 'KEY_EXISTS' });
     throw err;
   }
-  const signed = Object.entries(loadQa(root)?.config?.lanes ?? {}).filter(([, lane]) => lane?.proof === 'signed').map(([id]) => id);
   return {
     path,
     signer: {
       id: signer,
       public_key: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-      lanes: signed.length ? signed : ['live'],
+      lanes,
     },
   };
 }
 
 function runInit(args) {
   const flags = parse(args, { signer: { type: 'string' } }, 'init');
+  if (flags.help) return help();
   if (flags.signer !== undefined) {
     const res = createSigner(flags.dir, flags.signer);
     console.error(`Private key (keep it secret) -> ${res.path}`);
@@ -159,6 +178,7 @@ function runDue(args) {
     base: { type: 'string' }, head: { type: 'string' }, prior: { type: 'string' },
     json: { type: 'boolean' }, strict: { type: 'boolean' },
   }, 'due');
+  if (flags.help) return help();
   if (!flags.base) throw new DesignMapError('qa due requires --base <ref>', { code: 'USAGE' });
   const prior = flags.prior ? parsePrior(readJsonFile(resolve(flags.prior), '--prior file')) : [];
   const res = computeDue(flags.dir, { base: flags.base, head: flags.head, prior });
@@ -174,13 +194,10 @@ function runDue(args) {
 
 function runMatrix(args) {
   const flags = parse(args, { out: { type: 'string' } }, 'matrix');
+  if (flags.help) return help();
   const { root, map } = loadValidMap(flags.dir);
-  const qa = loadQa(root);
+  const qa = loadValidQa(root, map);
   if (!qa) throw new DesignMapError(`No ${QA_CONFIG_PATH}. Run \`daedalus qa init\` first`, { code: 'QA_NOT_ADOPTED' });
-  const errors = validateQa(qa, map);
-  if (errors.length) {
-    throw new DesignMapError(`QA contract is invalid:\n${errors.map((e) => `  - ${e}`).join('\n')}`, { code: 'VALIDATION_FAILED', issues: errors });
-  }
   const text = renderQaMatrix(qa, map);
   if (flags.out) {
     const path = resolve(root, flags.out);
@@ -194,7 +211,7 @@ function runMatrix(args) {
 
 /** Run `daedalus qa <args>` and return the exit code. */
 export async function runQaCommand([sub, ...args]) {
-  if (sub === undefined || sub === 'help' || [sub, ...args].some((a) => a === '-h' || a === '--help')) {
+  if ([undefined, 'help', '-h', '--help'].includes(sub)) {
     console.log(USAGE);
     return sub === undefined ? 2 : 0;
   }

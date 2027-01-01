@@ -496,7 +496,7 @@ function referenceLessons(item) {
 const QA_TIER = { offline: '오프라인', live: '실환경', manual: '수동' };
 const QA_EXEMPT = { 'library-only': '라이브러리 전용', 'process-only': '절차 전용' };
 
-// 저장소에 선언된 계획만 보여 준다. 실행 결과는 여기에 없다.
+// Shows only what the repository declares. No run result is available here.
 function qaSection(item) {
   const qa = bundle.qa;
   if (!qa) return null;

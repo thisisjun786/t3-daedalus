@@ -429,12 +429,12 @@ describe('milestones', () => {
 
   it('shows declared QA scenarios on a card without claiming a result, and nothing without a contract', async () => {
     const bundle = mapOf('alpha', [['a', undefined, { qa_exempt: 'library-only' }], ['b']]);
-    const scenario = { id: 'a.main', title: '첫 화면', feature: 'a', cards: ['core/a'], entry: 'ui', tier: 'offline', lane: 'offline', core: true, gap: { owner: 'web', expected_failure: { error: 'boom' } } };
+    const scenario = { id: 'a.main', title: 'First screen', feature: 'a', cards: ['core/a'], entry: 'ui', tier: 'offline', lane: 'offline', core: true, gap: { owner: 'web', expected_failure: { error: 'boom' } } };
     const qa = { scenarios: [scenario], grandfathered: ['core/b'] };
     const app = await open({ hash: '#xcore/a', bundles: { alpha: { draft: { ...bundle, qa }, main: bundle } } });
     assert.match(app.text(), /QA 시나리오 \(선언\)/);
     assert.match(app.text(), /실행 결과가 아닙니다/);
-    assert.match(app.text(), /a\.main · 오프라인 · 핵심첫 화면열린 간극 · 담당 web/);
+    assert.match(app.text(), /a\.main · 오프라인 · 핵심First screen열린 간극 · 담당 web/);
     assert.match(app.text(), /QA 면제 · 라이브러리 전용/);
     assert.doesNotMatch(app.text(), /QA 대기|통과/);
     await app.click({ href: '#xcore/b' });
