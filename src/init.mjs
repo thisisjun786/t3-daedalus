@@ -13,7 +13,7 @@ import {
   writeFileAtomic,
 } from './schema.mjs';
 
-export const REUSABLE_WORKFLOW_PIN = '3c5bd73edc42a4ce016aba640c16484bdac47434';
+export const REUSABLE_WORKFLOW_PIN = '5a147370de1722232ce79357b857fa644d062403';
 
 function toSlug(name) {
   const cleaned = name
