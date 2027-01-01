@@ -13,7 +13,7 @@ import {
   writeFileAtomic,
 } from './schema.mjs';
 
-export const REUSABLE_WORKFLOW_PIN = '5a147370de1722232ce79357b857fa644d062403';
+export const REUSABLE_WORKFLOW_PIN = 'c4d9e823d627ad725cce2853bf63d4ad2fc53b24';
 
 function toSlug(name) {
   const cleaned = name
@@ -119,12 +119,12 @@ jobs:
   lint-workflows:
     permissions:
       contents: read
-    uses: thisisjun786/t3-daedalus/.github/workflows/reusable-lint-workflows.yml@${REUSABLE_WORKFLOW_PIN} # v0.2.1
+    uses: thisisjun786/t3-daedalus/.github/workflows/reusable-lint-workflows.yml@${REUSABLE_WORKFLOW_PIN} # v0.4.0
 
   design-map:
     permissions:
       contents: read
-    uses: thisisjun786/t3-daedalus/.github/workflows/reusable-design-map.yml@${REUSABLE_WORKFLOW_PIN} # v0.2.1
+    uses: thisisjun786/t3-daedalus/.github/workflows/reusable-design-map.yml@${REUSABLE_WORKFLOW_PIN} # v0.4.0
     with:
       # Set check_doc: true once docs/DESIGN-MAP.md is generated via \`daedalus build --write-doc\`.
       check_doc: false
