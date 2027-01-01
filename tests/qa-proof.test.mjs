@@ -350,11 +350,20 @@ describe('signing', () => {
     }
   });
 
-  it('signs nothing when the runner changed the checkout', async () => {
-    const { root, signed } = fixture();
-    edit(root, CONFIG, (c) => { c.lanes.mac.runner = [process.execPath, '-e', 'require("fs").appendFileSync("src/alpha/index.mjs","//")']; });
-    touch(root);
-    await rejects(runQa(root, { base: 'main', lane: 'mac', ...signed }), 'CHECKOUT_CHANGED');
+  it('signs nothing when the runner changed the checkout or left a new file in it', async () => {
+    for (const file of ['src/alpha/index.mjs', 'generated.json']) {
+      const { root, signed } = fixture();
+      edit(root, CONFIG, (c) => { c.lanes.mac.runner = [process.execPath, '-e', `require("fs").appendFileSync("${file}","//")`]; });
+      touch(root);
+      await rejects(runQa(root, { base: 'main', lane: 'mac', ...signed }), 'CHECKOUT_CHANGED');
+    }
+  });
+
+  it('never drops a newer receipt when an older one is stored after it', () => {
+    const receipt = (state, ranAt) => ({ payload: { head_sha: 'b'.repeat(40), lane: 'mac', signer: 'host', ran_at: ranAt, verdicts: [{ id: 'a', state }] } });
+    storeReceipt('order', receipt('FAIL', '2026-01-01T00:00:01.000Z'));
+    const path = storeReceipt('order', receipt('PASS', '2026-01-01T00:00:00.000Z'));
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).map((r) => r.payload.verdicts[0].state), ['FAIL', 'PASS']);
   });
 });
 
@@ -460,6 +469,29 @@ describe('qa verify', () => {
     edit(moved.root, FEATURE, (d) => { d.scenarios[0].lane = 'ci'; });
     commit(moved.root);
     assert.deepEqual(verifyQa(moved.root, { base: 'main', receipts: temp() }).regressions.map((r) => r.rule), ['scenario-proof-downgraded']);
+  });
+
+  it('blocks a branch that predates a signed scenario, until it is updated', () => {
+    const { root } = fixture();
+    touch(root);
+    git(root, 'checkout', '-q', 'main');
+    edit(root, FEATURE, (d) => d.scenarios.push(scenario('alpha.new', ['core/alpha'])));
+    commit(root);
+    git(root, 'checkout', '-q', 'topic');
+    const behind = verifyQa(root, { base: 'main', receipts: temp() });
+    assert.equal(behind.status, 'blocked');
+    assert.deepEqual(behind.blocking.map((s) => s.id), ['alpha.new']);
+    git(root, 'merge', '-q', '-m', 'update', 'main');
+    const updated = verifyQa(root, { base: 'main', receipts: temp() });
+    assert.deepEqual([updated.status, updated.missing.map((s) => s.id)], ['pending', ['alpha.main', 'alpha.new']]);
+  });
+
+  it('finds the local receipt of a pull request that renames the project', async () => {
+    const { root, signed } = fixture();
+    edit(root, MAP, (m) => { m.project.id = 'my--app'; });
+    touch(root);
+    await runQa(root, { base: 'main', lane: 'mac', ...signed });
+    assert.equal(verifyQa(root, { base: 'main' }).status, 'satisfied');
   });
 
   it('passes the adoption pull request with a notice', () => {

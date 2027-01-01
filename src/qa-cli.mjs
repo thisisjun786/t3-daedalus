@@ -152,8 +152,10 @@ export function createSigner(dir, signer, { keyDir = join(homedir(), '.config/da
   const { root, map } = loadValidMap(dir);
   // Settle everything that can fail before the key exists, because a retry never overwrites it.
   const qa = loadValidQa(root, map);
-  const lanes = qa ? Object.entries(qa.config.lanes).filter(([, lane]) => lane.proof === 'signed').map(([id]) => id) : ['live'];
-  if (!lanes.length) throw new DesignMapError(`${QA_CONFIG_PATH} has no lane with proof "signed" for a signer to sign`, { code: 'NO_SIGNED_LANE' });
+  const declared = Object.entries(qa?.config.lanes ?? { live: { proof: 'signed' } });
+  const signed = declared.filter(([, lane]) => lane.proof === 'signed');
+  // Checkpoints and releases need receipts for CI lanes too, so a CI-only contract still has something to sign.
+  const lanes = (signed.length ? signed : declared).map(([id]) => id);
   const path = resolveOutsideGit(join(keyDir, `${map.project.id}-${signer}.pem`), 'QA signing key', 'KEY_IN_REPO');
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

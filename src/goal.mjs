@@ -345,7 +345,9 @@ function resolveFinalRef(root) {
 
 /** An adopted QA contract must be proven at the final commit: every offline scenario plus the capped release journeys. */
 function qaFinalErrors(root, targetRef, { gh, runGh }, warnings) {
-  if (!existsSync(join(root, QA_CONFIG_PATH))) return [];
+  // The target decides too, or a checkout from before the adoption would skip the proof.
+  const adopted = existsSync(join(root, QA_CONFIG_PATH)) || runGit(root, ['cat-file', '-e', `${targetRef}:./${QA_CONFIG_PATH}`]).ok;
+  if (!adopted) return [];
   let res;
   try {
     res = checkCoverage(root, { target: targetRef, scope: 'release', gh, runGh });

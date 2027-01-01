@@ -211,8 +211,8 @@ function plan(root, sha, { scope, base, prior, lane }) {
   return { contract, due, selected, skipped: inScope.filter((s) => !selected.includes(s)) };
 }
 
-const uncommitted = (root, untracked) =>
-  gitText(root, ['status', '--porcelain', `--untracked-files=${untracked}`, '--ignore-submodules=none']).trim() !== '';
+const uncommitted = (root) =>
+  gitText(root, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none']).trim() !== '';
 
 /**
  * Run a scope of the committed contract against the checkout and classify every scenario.
@@ -247,7 +247,7 @@ export async function runQa(dir, {
   if (prompts.length && !isTTY) {
     fail(`Lane ${prompts.join(', ')} asks a person, which needs an interactive terminal. Use --lane to run another lane`, 'NO_TTY');
   }
-  const dirty = uncommitted(root, 'all');
+  const dirty = uncommitted(root);
   const warnings = [...(due?.warnings ?? [])];
   let privateKey;
   if (sign !== undefined) {
@@ -284,8 +284,8 @@ export async function runQa(dir, {
 
   const receipts = [];
   if (privateKey) {
-    if (resolveRef(root, 'HEAD', 'head') !== sha || uncommitted(root, 'no')) {
-      fail('The checkout changed during the run, so nothing was signed', 'CHECKOUT_CHANGED');
+    if (resolveRef(root, 'HEAD', 'head') !== sha || uncommitted(root)) {
+      fail('The checkout changed during the run, so nothing was signed. Write runner output outside the repository or to an ignored path', 'CHECKOUT_CHANGED');
     }
     const signed = [...lanes].map(([id, scenarios]) => signReceipt({
       contract, sha, lane: id, signer: sign, key: privateKey, scenarios, results: results.filter((r) => r.lane === id), now,

@@ -772,10 +772,13 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
   const raw = readFileSync(path);
   const baseline = checkGoal(dir, { ledger: ledgerPath, gh, ...(runGh && { runGh }) });
   // GitHub lookups take a while. Freeze exactly the ledger that was checked.
-  need(existsSync(path) && readFileSync(path).equals(raw), 'The goal ledger changed while it was being checked. Run open again', 'LEDGER_CHANGED');
+  const assertUnmoved = () => {
+    need(existsSync(path) && readFileSync(path).equals(raw), 'The goal ledger changed while it was being checked. Run open again', 'LEDGER_CHANGED');
+    need(readHead() === sha, 'HEAD moved while the baseline was being checked. Run open again', 'HEAD_MOVED');
+  };
+  assertUnmoved();
   const ledger = JSON.parse(raw.toString('utf8'));
 
-  need(readHead() === sha, 'HEAD moved while the baseline was being checked. Run open again', 'HEAD_MOVED');
   const status = runGit(root, ['status', '--porcelain', '--untracked-files=all']);
   need(status.ok, `git status failed: ${status.stderr}`, 'GIT_FAILED');
   const mapStatus = runGit(root, ['status', '--porcelain', '--untracked-files=all', '--', DESIGN_MAP_DIR]);
@@ -790,7 +793,10 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
   if (passes < 5) warnings.push(`a budget of ${passes} cannot converge: four lenses and one zoom-out need 5 passes`);
   const after = readTree(root, sha);
   need(after.map && after.decisions, `HEAD has no committed ${DESIGN_MAP_DIR}/`, 'GIT_FAILED');
-  if (after.qa?.config !== undefined) warnings.push(...checkSuiteReceipts(root, sha, { gh, runGh }));
+  if (after.qa?.config !== undefined) {
+    warnings.push(...checkSuiteReceipts(root, sha, { gh, runGh }));
+    assertUnmoved();
+  }
   const before = readTree(root, ledger.base);
   if (!before.map) warnings.push('the ledger base has no design map, so contract edits since base are unknown');
 

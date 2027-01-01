@@ -84,7 +84,8 @@ stdout  {"id":"export-report.pdf","outcome":"pass","exit":0,"observed":"wrote re
 ## Sign Receipts
 
 - Create a key with `daedalus qa init --signer <id>`, then commit the printed entry to `signers` on the default branch. A pull request cannot authorize its own signer or a new signed lane, so land those first.
-- The printed entry covers `signed` lanes. Checkpoints and releases need a receipt for every lane, so add the `ci` lanes to the signer that runs them.
+- The printed entry covers the `signed` lanes, or every lane when none is signed. Checkpoints and releases need a receipt for every lane, so add the `ci` lanes to the signer that runs them.
+- Signing needs a clean tree before and after the run, so a runner writes its output outside the repository or to an ignored path.
 - A receipt holds scenario IDs, states, and declared engine names. It never holds output.
 
 ## What Counts as Entry Proof

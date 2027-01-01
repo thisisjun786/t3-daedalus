@@ -7,7 +7,6 @@ import { checkAllowedKeys, isPlainObject, probeGitRepo } from './check.mjs';
 import { expandHome, resolveOutsideGit } from './private-path.mjs';
 import {
   QA_CONFIG_PATH,
-  QA_SLUG_RE,
   assertValidContract,
   computeDue,
   gitText,
@@ -38,6 +37,7 @@ const MAX_PAGES = 200;
 const TRUSTED_AUTHORS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 const list = (value) => (Array.isArray(value) ? value : []);
+const PATH_PART_RE = /^[a-z0-9][a-z0-9-]*$/;
 const isString = (value) => typeof value === 'string' && value.length > 0;
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
@@ -146,7 +146,7 @@ function planProblem({ payload: p }, contract) {
 // ---------------------------------------------------------------------------
 
 function pathPart(value, label) {
-  if (typeof value !== 'string' || !QA_SLUG_RE.test(value)) fail(`${label} must be kebab-case to name a private QA file`, 'INVALID_ID');
+  if (typeof value !== 'string' || !PATH_PART_RE.test(value)) fail(`${label} must be kebab-case to name a private QA file`, 'INVALID_ID');
   return value;
 }
 
@@ -187,13 +187,13 @@ const receiptsIn = (data) => (Array.isArray(data) ? data : [data]);
 
 /** Keep every receipt at this commit that still adds something, so a narrow rerun cannot erase a full one. */
 export function storeReceipt(project, receipt) {
-  const { head_sha: sha, lane, signer, verdicts } = receipt.payload;
+  const { head_sha: sha, lane, signer, verdicts, ran_at: ranAt } = receipt.payload;
   const path = join(receiptDir(project, sha), `${pathPart(lane, 'lane')}-${pathPart(signer, 'signer')}.json`);
   const covered = new Set(verdicts.map((v) => v.id));
   const kept = existsSync(path)
     ? receiptsIn(readJsonFile(path, `receipt file ${path}`)).filter((r) => {
       const p = r?.payload;
-      return p?.lane !== lane || p?.signer !== signer || !list(p?.verdicts).every((v) => covered.has(v?.id));
+      return p?.lane !== lane || p?.signer !== signer || p.ran_at > ranAt || !list(p?.verdicts).every((v) => covered.has(v?.id));
     })
     : [];
   writeFileAtomic(path, `${JSON.stringify([...kept, receipt], null, 2)}\n`, { mode: 0o600 });
@@ -361,6 +361,18 @@ export function verifyQa(dir, {
   const { lanes, signers = [] } = trusted.qa.config;
   const headLanes = head.qa.config.lanes;
   if (lane !== undefined && !Object.hasOwn(lanes, lane) && !Object.hasOwn(headLanes, lane)) fail(`Unknown lane "${lane}"`, 'UNKNOWN_LANE');
+  // The comparison starts at the merge base, so a branch from before a signed scenario existed would never have to prove it.
+  const isSigned = (qa, s) => s?.tier === 'offline' && qa?.config?.lanes?.[s.lane]?.proof === 'signed';
+  const byScenario = (qa) => new Map(qaScenarios(qa).map((x) => [x.scenario.id, x.scenario]));
+  const atHead = byScenario(head.qa);
+  const fork = readContractAt(root, due.merge_base).qa;
+  const atFork = byScenario(fork);
+  for (const [id, s] of byScenario(trusted.qa)) {
+    if (!isSigned(trusted.qa, s) || (lane !== undefined && s.lane !== lane)) continue;
+    // A scenario the branch started with and then weakened is a contract regression, which needs a decision instead.
+    if (isSigned({ config: trusted.qa.config }, atHead.get(id)) || isSigned(fork, atFork.get(id))) continue;
+    out.blocking.push({ id, lane: s.lane, reason: 'became a signed scenario on the base after this branch started. Update the branch' });
+  }
   const elsewhere = new Set();
   for (const s of due.due) {
     if (lane !== undefined && s.lane !== lane) continue;
@@ -377,7 +389,7 @@ export function verifyQa(dir, {
   if (!out.required.length || out.blocking.length) return finish();
 
   const repo = checkRepo(repoOption ?? trusted.map?.project?.repo);
-  const local = receipts !== undefined ? resolve(expandHome(receipts)) : gh ? null : receiptDir(trusted.map.project.id, due.head);
+  const local = receipts !== undefined ? resolve(expandHome(receipts)) : gh ? null : receiptDir(head.map.project.id, due.head);
   if (receipts !== undefined && !existsSync(local)) fail(`Receipt directory not found: ${local}`, 'MISSING_FILE');
   const { found, error } = collectReceipts({ dir: local, github: gh && { repo, sha: due.head, cwd: root, runGh } });
   if (error) out.notices.push(`Receipts on GitHub could not be read. ${error}`);

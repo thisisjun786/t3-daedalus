@@ -32,6 +32,7 @@ const FEATURE_ID_RE = /^[a-z0-9][a-z0-9_-]*$/;
 const SCENARIO_ID_RE = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const FEATURE_FILE_RE = /^\.design-map\/qa\/features\/([^/]+)\.json$/;
 const MAX_TEXT = 500;
+const MAX_TIMEOUT_S = 86_400;
 
 const list = (value) => (Array.isArray(value) ? value : []);
 /** Safe to interpolate whatever JSON put there. */
@@ -154,8 +155,8 @@ function checkConfig(config, { cards, errors }) {
         if (!Array.isArray(lane.runner)) errors.push(`${label}.runner: must be "prompt" or a non-empty argument array`);
         else checkTextList(lane.runner, `${label}.runner`, errors);
       }
-      if (lane.timeout_s !== undefined && !(Number.isInteger(lane.timeout_s) && lane.timeout_s > 0)) {
-        errors.push(`${label}.timeout_s: must be a positive integer`);
+      if (lane.timeout_s !== undefined && !(Number.isInteger(lane.timeout_s) && lane.timeout_s > 0 && lane.timeout_s <= MAX_TIMEOUT_S)) {
+        errors.push(`${label}.timeout_s: must be a positive integer up to ${MAX_TIMEOUT_S}`);
       }
     }
   }

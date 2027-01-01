@@ -730,6 +730,14 @@ describe('QA integration', () => {
     assert.ok(calls.some((c) => /^repos\/org\/demo\/comments\?/.test(c)));
   });
 
+  it('needs receipts when only the final commit has adopted QA', () => {
+    const fx = finished();
+    git(fx.root, 'checkout', '-q', '-b', 'old');
+    rmSync(join(fx.root, QA), { recursive: true });
+    fx.commit();
+    assert.match(fx.issues(), /"steps\.main" \[mac\] has no valid receipt/);
+  });
+
   it('lists linked scenarios and the co-ship rule in a brief, and nothing without a contract', () => {
     const plain = fixture([card('core/a')]);
     plain.save(ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]));

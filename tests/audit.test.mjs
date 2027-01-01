@@ -851,6 +851,13 @@ describe('QA integration', () => {
     throwsCode(() => fx.open(), 'QA_RECEIPTS_MISSING', /steps\.main[\s\S]*steps\.same[\s\S]*steps\.bad/);
     assert.equal(existsSync(fx.out), false);
     await run();
+    const ledger = readFileSync(fx.ledger, 'utf8');
+    const runGh = (args) => {
+      if (/commits\/.*comments/.test(args.at(-1))) writeFileSync(fx.ledger, `${ledger}\n`);
+      return '[]';
+    };
+    throwsCode(() => fx.open({ gh: true, runGh }), 'LEDGER_CHANGED');
+    writeFileSync(fx.ledger, ledger);
     const { state, warnings } = fx.open();
     assert.ok(warnings.includes('QA scenario steps.bad is FAIL at the pinned commit'));
     const edits = Object.fromEntries(state.contract_edits.map((e) => [e.id, [e.change, e.may_weaken]]));

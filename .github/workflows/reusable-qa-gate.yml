@@ -278,8 +278,10 @@ jobs:
             if [ "$STATUS" -ne 2 ] || [ "$SECONDS" -ge "$DEADLINE" ]; then
               break
             fi
-            echo "Waiting for signed receipts ($((DEADLINE - SECONDS))s left)."
-            sleep "$POLL_INTERVAL_SECONDS"
+            # The clock can pass the deadline between the check above and this line.
+            LEFT=$((DEADLINE > SECONDS ? DEADLINE - SECONDS : 0))
+            echo "Waiting for signed receipts (${LEFT}s left)."
+            sleep "$((LEFT < POLL_INTERVAL_SECONDS ? LEFT : POLL_INTERVAL_SECONDS))"
           done
 
           echo "::stop-commands::${GUARD}"
