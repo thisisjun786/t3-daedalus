@@ -350,7 +350,7 @@ describe('qa init --with-ci', () => {
       assert.match(yaml, /^    permissions:\n      contents: read\n      actions: read/m);
       assert.doesNotMatch(yaml, /: write|secrets|@main\b/);
     }
-    assert.match(text(root, OFFLINE), /^  qa-offline:$[^]*^      lane: offline$/m);
+    assert.match(text(root, OFFLINE), /^  qa-offline:$[^]*^      lane: 'offline'$/m);
     assert.match(text(root, PROOF_CI), /# zizmor: ignore\[dangerous-triggers\]/);
     assert.equal(issuesOf(root), '');
   });
@@ -375,9 +375,10 @@ describe('qa init --with-ci', () => {
   it('calls one offline job per CI lane that the contract declares', () => {
     const root = repo({ qa: false });
     initQa(root);
-    edit(root, CONFIG, (c) => { c.lanes = { smoke: c.lanes.offline, windows: c.lanes.offline, live: c.lanes.live }; });
+    edit(root, CONFIG, (c) => { c.lanes = { smoke: c.lanes.offline, null: c.lanes.offline, live: c.lanes.live }; });
     initQa(root, { withCi: true });
-    assert.deepEqual(text(root, OFFLINE).match(/^      lane: .*$/gm), ['      lane: smoke', '      lane: windows']);
+    // Quoted, because YAML reads a bare null, true or 123 as something other than a string.
+    assert.deepEqual(text(root, OFFLINE).match(/^      lane: .*$/gm), ["      lane: 'smoke'", "      lane: 'null'"]);
 
     const signed = repo({ qa: false });
     initQa(signed);

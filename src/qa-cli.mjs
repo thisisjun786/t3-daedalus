@@ -106,7 +106,7 @@ ${lanes.map((lane) => `  qa-${lane}:
     with:
       mode: offline
       design_map_ref: ${REUSABLE_WORKFLOW_PIN}
-      lane: ${lane}
+      lane: '${lane}'
       # Uncomment when the lane needs the product installed or built first.
       # setup_cmd: npm ci
 `).join('\n')}`;
