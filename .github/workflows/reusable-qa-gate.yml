@@ -123,18 +123,15 @@ jobs:
           PRIOR_DIR="${RUNNER_TEMP}/qa-prior"
           rm -rf "$PRIOR_DIR"
           mkdir -p "$PRIOR_DIR"
-          if ! gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=qa-report-${LANE}&per_page=100" > "${PRIOR_DIR}/list.json"; then
+          # Every pull request shares the artifact name, so this one's latest report can sit on any page.
+          if ! gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=qa-report-${LANE}&per_page=100" --jq '
+            .artifacts[] | select((.expired | not) and .workflow_run.head_branch == env.HEAD_REF
+              and (.workflow_run.head_repository_id | tostring) == env.HEAD_REPO_ID) | [.created_at, .id] | @tsv
+          ' > "${PRIOR_DIR}/list.tsv"; then
             echo "Could not list artifacts, continuing without prior failures."
             exit 0
           fi
-          # shellcheck disable=SC2016
-          ARTIFACT_ID="$(node -e '
-            const { artifacts } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-            const mine = artifacts.filter((a) => !a.expired && a.workflow_run?.head_branch === process.env.HEAD_REF
-              && String(a.workflow_run?.head_repository_id) === process.env.HEAD_REPO_ID);
-            mine.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-            console.log(mine[0]?.id ?? "");
-          ' "${PRIOR_DIR}/list.json")"
+          ARTIFACT_ID="$(sort "${PRIOR_DIR}/list.tsv" | tail -n 1 | cut -f 2)"
           if [ -z "$ARTIFACT_ID" ]; then
             echo "No previous report for this pull request."
             exit 0
