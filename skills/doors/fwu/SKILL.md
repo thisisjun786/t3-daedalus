@@ -16,7 +16,7 @@ Answer a question too wide or too deep for an ordinary `fw` pass. Every fact com
 2. Split the whole scope into non-overlapping zones by subsystem, data flow, or system boundary, sized to the question. Name an owner for each seam between zones.
 3. Call the Skill tool with "swarm" in read-only mode to run one **Hunter** per zone with its standard routing. Each brief is blind and symptom-only. It asks for the zone's anatomy from source, and for claims that each carry an exact location, a repeatable check, and what would disprove them.
 4. Give each Hunter's claims, without its reasoning or confidence, to an independent **Refuter** from a different provider. The Refuter opens the primary sources itself and tries to disprove each claim.
-5. Where reading cannot settle a claim, run a read-only runtime probe against a scratch copy or ephemeral store outside the repository. A worker that runs one may write only to that scratch space.
+5. Where reading cannot settle a claim, run a read-only runtime probe against a scratch copy or ephemeral store outside the repository. Give each Hunter or Refuter that runs one its own scratch directory, name its exact path in the brief, and allow writes there only.
 6. For outside facts, versions, or documented behavior, Call the Skill tool with "factcheck". When Hunter and Refuter still disagree, Call the Skill tool with "adjudicate".
 7. Trace the seams between zones yourself, then send each remaining gap that could change the verdict through steps 3 to 5 once more.
 8. Close with the verdict first, then the anatomy with sources, refuted hypotheses with what killed them, and unverified boundaries, each with the check that would settle it.
