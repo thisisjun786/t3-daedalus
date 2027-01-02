@@ -122,6 +122,7 @@ export const ALLOWED_ENGINE_KEYS = new Set([
 ]);
 export const ALLOWED_ITEM_KEYS = new Set([
   'id',
+  'renamed_from',
   'kind',
   'tier',
   'engine',
