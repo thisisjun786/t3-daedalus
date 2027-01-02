@@ -68,7 +68,7 @@ One JSON file per user-facing feature, named \`<feature-id>.json\`. Scenario IDs
       "lane": "offline",
       "core": true,
       "input": { "args": ["login"] },
-      "expect": "exit 0 and a greeting"
+      "expect": "The dashboard names the signed-in account, and exactly one session is stored for it"
     }
   ]
 }
@@ -79,7 +79,7 @@ Everything else belongs on stderr.
 
 \`\`\`text
 stdin   {"protocol":1,"sha":"...","lane":"offline","scenarios":[{"id","title","cards","entry","tier","input","expect","requires_engines"}]}
-stdout  {"id":"sign-in.happy-path","outcome":"pass","exit":0,"observed":"Welcome back","engines_observed":[]}
+stdout  {"id":"sign-in.happy-path","outcome":"pass","exit":0,"observed":"dashboard for user@example.com, 1 session stored","engines_observed":[]}
 \`\`\`
 
 \`outcome\` is \`pass\`, \`fail\` or \`blocked\`. Extra output, a missing verdict, a timeout or a non-zero exit never counts as a pass.

@@ -57,7 +57,7 @@ Gather the facts from the repository first: routes, commands, menus, package exp
 | `core` | `true` only for journeys whose failure makes the product unusable |
 | `requires_engines` | Engines that must really run. The runner reports `fail` or `blocked` when one is off or replaced by a fallback. |
 | `input` | The literal action, with stable handles such as flags, routes, roles, and accessible names |
-| `expect` | The end state a user can observe, plus its side effect |
+| `expect` | The exact end state a user can observe, plus its side effect. Never only "exits 0" or "replies". See [Write a Strict `expect`](#write-a-strict-expect). |
 | `gotchas` | Traps that waste or invalidate a run, including missing prerequisites |
 
 Grow the map in this order:
@@ -66,6 +66,20 @@ Grow the map in this order:
 2. Write one scenario, run it end to end, and check its evidence.
 3. Fill in the remaining primary features.
 4. Extend with each feature PR after that.
+
+## Write a Strict `expect`
+
+"Exited 0" and "non-empty reply" are shell passes: a broken feature can satisfy both. State the correct outcome, then add each of these that the feature can get wrong:
+
+| Assert | Example |
+|---|---|
+| Outcome | The reply names the 2 matching files, and no others |
+| Persisted-state hygiene | Exactly one record is stored, under the role `user`, with no boilerplate saved beside it |
+| Baseline cost | A one-word input uses at most 2,000 prompt tokens, and the search opens only indexed files |
+| Clean-start defaults | A fresh home uses the documented database, not a fallback file |
+| Readout accuracy | The status panel shows the model that served the request |
+
+Take each bound from a measured healthy baseline plus headroom. Prefer counters to wall-clock time, which varies by host. The runner must check every clause, because the CLI never evaluates `expect` itself.
 
 ## Write a Lane Runner
 
@@ -93,7 +107,9 @@ stdout  {"id":"export-report.pdf","outcome":"pass","exit":0,"observed":"wrote re
 - Launch the built or installed product from an empty, disposable state. Ready means usable, not just a process that answers.
 - Drive only an instance this run started, and clean up only what it started. Evidence survives the cleanup.
 - Capture the action and the resulting state. For a CLI, keep the command, stdout, stderr, and exit code. For a UI, keep the accessibility snapshot and a screenshot, and look at the screenshot.
-- Check side effects through a second read-only view, such as reopening the written file or fetching the stored record.
+- Never accept an exit code or an error-free reply as the whole proof. Check that the outcome is correct for the input.
+- Check side effects through a second read-only view, such as reopening the written file or fetching the stored record. Look for misattributed, noisy, duplicated, and leftover data.
+- Where the feature has a cost, a default, or a status readout, check it against its bound, the documented default, and the real runtime state.
 - Mock only an external system that production already isolates behind a boundary. Never mock the feature under test.
 - For a `package` entry, import the published export path, not a source file.
 - Report an unreachable entry point with the attempted action and the missing prerequisite. Never report it as proven through a different path.
@@ -143,6 +159,7 @@ Run this once per milestone or release candidate, not per PR.
 - [ ] The `live` budget is approved: model, scenario count, and maximum spend. Stop at the limit and report what did not run.
 - [ ] Each `live` scenario used the real model or service, with no canned response or silent fallback.
 - [ ] A person judged each `manual` scenario on the real build, with its `expect` text in view. An agent never answers the prompt for them.
+- [ ] A Layer 2 [Live-Use Interrogation](./live-interrogation.md) covered all five axes on the release build from a clean state, with none left `blocked`. Every confirmed finding is fixed and has a permanent Layer 1 check.
 - [ ] Visual journeys have captures of the key states and viewports, and someone looked at them.
 - [ ] Every verdict names the release commit. A later change that affects a scenario makes its result stale.
 - [ ] Every open `gap` is closed. `daedalus goal check --final` accepts only `PASS`, so an unfinished feature leaves the map through a recorded `changed` decision, not through a gap.
