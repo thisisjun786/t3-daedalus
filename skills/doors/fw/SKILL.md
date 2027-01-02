@@ -13,7 +13,7 @@ Give the user a fast, blunt, evidence-backed explanation without guessing from m
 
 1. Identify the exact artifact, bug, system, or decision the user asked about. For a bug or symptom report, restate what was observed first and treat any cause suggested by the user or a coordinator as one unverified hypothesis, never the starting point.
 2. When the user invokes `fwvs`, Call the Skill tool with "arena" in read-only hypothesis mode so independent models compete to prove the root cause with real evidence.
-3. When the user invokes `fwsw`, Call the Skill tool with "swarm" in Tier 2 control-tower multi-session read-only mode (opening dedicated read-only sessions per domain/area and using remote hosts only when justified). When plain `fw` spans many files or systems, Call the Skill tool with "swarm" in Tier 1 local read-only mode.
+3. When the scope of a multi-session sweep is ambiguous, Call the Skill tool with "decode" to confirm it once before fanning out (its skip list applies). When the user invokes `fwsw`, Call the Skill tool with "swarm" in Tier 2 control-tower multi-session read-only mode (opening dedicated read-only sessions per domain/area and using remote hosts only when justified). When plain `fw` spans many files or systems, Call the Skill tool with "swarm" in Tier 1 local read-only mode.
 4. Otherwise read the real source directly (code, logs, git history, configs, or docs).
 5. Pick specialized investigation primitives when they fit:
    - Motivation or history ("why was this built this way?"): Call the Skill tool with "why".

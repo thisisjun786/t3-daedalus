@@ -31,6 +31,7 @@ Let the user talk fast and messy without paying a friction tax. Decode 90 percen
 - Never interrogate the user with a long questionnaire when local context answers 90 percent.
 - Stay proportional: a small tweak gets a 3-line framing, never a multi-page spec doc.
 - Teach through the swap bullets without lecturing.
+- Ask one thing per turn: if a genuine fork survives, ask it first and confirm the contract once it is settled.
 - Confirm once per contract; re-confirm only the part that changed.
 - Never present a weak guess as a confident claim.
 

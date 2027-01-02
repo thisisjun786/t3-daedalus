@@ -70,9 +70,9 @@ The doors behave differently depending on who is talking to them.
 
 | Task shape | Added firepower |
 | :--- | :--- |
-| New features, prototypes, UI, creative exploration | `cook`: bones first, runnable prototypes over prose plans |
-| Core engine, hot paths, performance, trailing post-merge lane | `harden` + `benchmark-checklist`, never mixed with new features |
-| Ordinary bug fixes, refactors, docs, ops | The floor and the matched `devkit` playbook only |
+| New features, prototypes, new UI, creative exploration | `cook`: bones first, runnable prototypes over prose plans |
+| Speeding up or hardening a core engine or hot path, trailing post-merge lane | `harden` + `benchmark-checklist`, never mixed with new features |
+| Bug fixes anywhere, ordinary refactors, screen-matching migrations, docs, ops | The floor and the matched `devkit` playbook only |
 | Read-only research, root cause, blind audit | Symptom-only blind brief with hunches removed |
 
 Full rules: [`decode`](skills/primitives/decode/SKILL.md) for reception and [`swarm` routing](skills/primitives/swarm/references/routing.md) for dispatch.

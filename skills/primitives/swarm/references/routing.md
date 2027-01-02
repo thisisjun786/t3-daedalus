@@ -28,7 +28,7 @@ Call `orchestrator_capabilities` once per thread before the first `delegate_task
                             -> once merged, rotate immediately to newly merged Unit N+1
      ```
      - **Auto-skip & purity:** Skip pure UI copy and trivial 1-2 line config PRs; run trailing `harden` on units with real logic, parsers, state machines, storage, APIs, hot paths, or enforceable agent-facing rules/specs. Never mix net-new product features into a `harden` PR.
-     - **Conflict discipline & brief contract:** Check file overlap against all currently open PRs before launching; run trailing `harden` in parallel with Unit N+1 only when touched files are disjoint, and serialize when both heavily edit the same files. Launch trailing hardening sessions with mandatory first line `Door / Playbook: fg + harden + devkit (perf-issue, opening-a-pr) + benchmark-checklist` (default `Opus 5.6` for structural redesign/hot-path work, or `Astra` for low-level concurrency/security/strict-invariant hardening).
+     - **Conflict discipline & brief contract:** Check file overlap against all currently open PRs before launching; run trailing `harden` in parallel with Unit N+1 only when touched files are disjoint, and serialize when both heavily edit the same files. Launch trailing hardening sessions with mandatory first line `Door / Playbook: fg + harden + devkit (opening-a-pr, plus perf-issue when a hot path is in scope) + benchmark-checklist` (default `Opus 5.6` for structural redesign/hot-path work, or `Astra` for low-level concurrency/security/strict-invariant hardening).
    - **Control-Tower Operational Hygiene (No Stalls, Duplicates, or Inflated Relays):**
      - **No long timer holds:** Never keep a control-tower turn open with multi-hour timer loops; end the turn cleanly so incoming worker escalations and completions wake the thread immediately.
      - **No duplicate launches on lookup error:** Always copy tool-returned thread IDs verbatim; if `thread_not_found` occurs, inspect `t3_thread_list`, open branches/PRs, and `clientRequestId` before ever launching a replacement.
@@ -76,13 +76,14 @@ The coordinator confirms intent with the user once (the `decode` confirmation). 
 
 | Task shape | `Door / Playbook:` line | What the mix adds |
 |---|---|---|
-| New feature, prototype, UI, creative exploration | `fg + cook + devkit (feature, prototype, or visual-parity for matching an existing screen; opening-a-pr)` | Bones first and anti-overcook. For open visual, UX, or creative choices: list and discard the cliche defaults, then ship runnable prototypes behind a switcher instead of debating prose plans |
-| Core engine, hot path, performance, trailing post-merge lane | `fg + harden + devkit (perf-issue, opening-a-pr) + benchmark-checklist` | Physical and algorithmic ceiling math ("why not 2x?"), aggressive production-code deletion, past fixes turned into property tests, implicit invariants proven or broken |
-| Ordinary bug fix, refactor, docs, ops | `fg + devkit (bug-fix or the matching playbook, opening-a-pr)` | Nothing beyond the floor; keep the diff on the asked change |
+| New feature, prototype, new UI, creative exploration | `fg + cook + devkit (feature or prototype, opening-a-pr)` | Bones first and anti-overcook. For open visual, UX, or creative choices: list and discard the cliche defaults, then ship runnable prototypes behind a switcher instead of debating prose plans |
+| Speeding up or hardening a core engine or hot path, trailing post-merge lane | `fg + harden + devkit (opening-a-pr, plus perf-issue when a hot path is in scope) + benchmark-checklist` | Physical and algorithmic ceiling math ("why not 2x?"), aggressive production-code deletion, past fixes turned into property tests, implicit invariants proven or broken |
+| Bug fix anywhere, ordinary refactor, screen-matching migration, docs, ops | `fg + devkit (bug-fix, refactoring, visual-parity, or the matching playbook; opening-a-pr)` | Nothing beyond the floor; keep the diff on the asked change |
 | Read-only research, root cause, blind audit | `fw` or `fc` | Symptom-only blind brief: fixed refs, symptoms and scope, and observable proof requirements. No preferred answer, prior rationalization, or leading hunch |
 
-- Use one mix per PR. A new feature inside a core engine is a feature: build it with `cook`, then harden it in the trailing lane after merge.
+- Use one mix per PR, chosen by what the task is for, not where the code lives. A bug fix in a core engine or a screen is still a bug fix: floor only. A new feature inside a core engine is a feature: build it with `cook`, then harden it in the trailing lane after merge.
 - Never mix net-new product features into a `harden` PR, and never grow a small bug-fix PR with unrelated hardening or refactors.
+- Briefs compiled by another tool or skill (`daedalus goal brief` tracks, `drift-audit` seats) already carry their own contract. Send them verbatim, without this template or an added mix.
 - List `opening-a-pr` only for sessions that own a PR; slice workers inside a PR drop it.
 
 ## Worker Brief Shape
