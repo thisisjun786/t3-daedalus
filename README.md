@@ -63,7 +63,7 @@ daedalus goal audit packet
 
 ## The 38 Shared Primitives (`skills/primitives/`)
 
-- **Swarm, Arena & Milestone Orchestration:** [`swarm`](skills/primitives/swarm/SKILL.md), [`goal-ledger`](skills/primitives/goal-ledger/SKILL.md) (Design-Map-gated milestone cycle & `/goal` wave driver; refuses to run without `.design-map/`), [`drift-audit`](skills/primitives/drift-audit/SKILL.md) (read-only multi-pass drift audit that stops on evidence and hands back one Drift Packet), [`feature-qa`](skills/primitives/feature-qa/SKILL.md) (feature map plus QA through real product entry points, in repos that opt in), [`fre`](skills/primitives/fre/SKILL.md) (reverse engineering on the uncensored lane via externally installed REA `reverse-engineer-anything`), [`arena`](skills/primitives/arena/SKILL.md)
+- **Swarm, Arena & Milestone Orchestration:** [`swarm`](skills/primitives/swarm/SKILL.md), [`goal-ledger`](skills/primitives/goal-ledger/SKILL.md) (Design-Map-gated milestone cycle & `/goal` wave driver; refuses to run without `.design-map/`), [`drift-audit`](skills/primitives/drift-audit/SKILL.md) (read-only multi-pass drift audit that stops on evidence and hands back one Drift Packet), [`feature-qa`](skills/primitives/feature-qa/SKILL.md) (feature map plus 2-layer QA through real product entry points, in repos that opt in), [`fre`](skills/primitives/fre/SKILL.md) (reverse engineering on the uncensored lane via externally installed REA `reverse-engineer-anything`), [`arena`](skills/primitives/arena/SKILL.md)
 - **Engineering Devkit & Hardening:** [`devkit`](skills/primitives/devkit/SKILL.md) ([25 principles](skills/primitives/devkit/references/principles.md) + [19 T3 playbooks](skills/primitives/devkit/references/playbooks.md)), [`harden`](skills/primitives/harden/SKILL.md) (profiled speedup, safe code deletion, past bug fixes -> property tests, implicit invariants + concurrency/TOCTOU self-attack, prose-to-code enforcement), [`architect`](skills/primitives/architect/SKILL.md), [`tdd`](skills/primitives/tdd/SKILL.md), [`figure-it-out`](skills/primitives/figure-it-out/SKILL.md), [`show-me-your-work`](skills/primitives/show-me-your-work/SKILL.md)
 - **Intent, Framing & Scope:** [`decode`](skills/primitives/decode/SKILL.md), [`sharpen`](skills/primitives/sharpen/SKILL.md), [`reframe`](skills/primitives/reframe/SKILL.md), [`readback`](skills/primitives/readback/SKILL.md), [`aim`](skills/primitives/aim/SKILL.md), [`trim`](skills/primitives/trim/SKILL.md)
 - **Build, Clean & Learn:** [`cook`](skills/primitives/cook/SKILL.md), [`fullsend`](skills/primitives/fullsend/SKILL.md), [`clean-v0`](skills/primitives/clean-v0/SKILL.md), [`debloat`](skills/primitives/debloat/SKILL.md), [`backprop`](skills/primitives/backprop/SKILL.md)
@@ -92,7 +92,12 @@ daedalus serve    [--data <dir>] [--host 127.0.0.1] [--port 8796]
 
 ## Feature Map & Product-Entry QA (`daedalus qa`)
 
-An opt-in layer for repositories that want each user-facing card proven through the shipped product, not only through unit tests. It switches on when `.design-map/qa/config.json` exists, and the [`feature-qa`](skills/primitives/feature-qa/SKILL.md) skill drives it.
+An opt-in layer for repositories that want each user-facing card proven through the shipped product, not only through unit tests. It switches on when `.design-map/qa/config.json` exists, and the [`feature-qa`](skills/primitives/feature-qa/SKILL.md) skill drives it in two layers:
+
+1. **Deterministic Regression Matrix:** declared scenarios lock the known contract and rerun through the CLI.
+2. **Live-Use Interrogation:** an agent gives the product real, unscripted tasks and inspects outcomes, stored state, cost, defaults, and status readouts, because "exited 0 and replied" is not a pass. Every confirmed finding becomes a permanent check in layer 1 ([protocol](skills/primitives/feature-qa/references/live-interrogation.md)).
+
+How layer 1 works:
 
 - **Feature map:** `.design-map/qa/features/<id>.json` links each feature to its real entry points, its cards, and the observable proof of success ([authoring guide](skills/primitives/feature-qa/references/feature-map.md)).
 - **Pull requests:** only affected offline scenarios, core smoke, and prior failures run, with no model cost. Lanes that need a real OS or hardware are proven with signed receipts.
