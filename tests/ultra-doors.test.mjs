@@ -46,7 +46,7 @@ test('the Fable lane exists only in fcu, and no ultra door inflates effort', () 
   }
 });
 
-test('the fcu Fable lane keeps its settings, quota gate, and hard stops', () => {
+test('the fcu Fable lane and audit keep their settings, quota gate, and hard stops', () => {
   const fcu = skillText('doors', 'fcu');
   for (const clause of [
     '`claudeAgent/claude-fable-5-2` with `ultracode: true` and `effort: "high"`',
@@ -55,6 +55,7 @@ test('the fcu Fable lane keeps its settings, quota gate, and hard stops', () => 
     'Never switch on your own',
     'Never use it to write fixes, and never silently swap it',
     'do not declare the round clean or the audit done',
+    'Never run code from an outside contributor or an unfamiliar source on the host.',
   ]) {
     assert.ok(fcu.includes(clause), clause);
   }
