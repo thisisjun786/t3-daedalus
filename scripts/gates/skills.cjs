@@ -13,6 +13,8 @@ const BLURB_MIN = 25;
 const BLURB_MAX = 64;
 const WHEN_WINDOW = 150;
 const WHEN_CUE = /(?:\buse (?:it |them )?(?:when|whenever|before|after|right after|for)|^(?:when|whenever|before|after)|\b(?:when|whenever|before))(?:[\s,]+[^\s,.;:]+){2}(?=[\s,.;:])/i;
+// RFC 2606 example domains are safe in docs. The lookahead keeps longer real domains, such as example.com.evil.io, refused.
+const EXAMPLE_EMAIL_RE = /[\w.+-]+@(?:[\w-]+\.)*example\.(?:invalid|com|org|net)(?![\w@-]|\.\w)/gi;
 
 function problem(file, line, msg) {
   return `${file}:${line}: ${msg}`;
@@ -33,6 +35,15 @@ function listSkillFiles(root) {
     }
   }
   return out;
+}
+
+function listReferenceFiles(root, relDir) {
+  const dir = path.join(root, relDir, 'references');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { recursive: true })
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => path.posix.join(relDir, 'references', f.split(path.sep).join('/')))
+    .sort();
 }
 
 function parseSimpleFrontmatter(file, text) {
@@ -111,7 +122,29 @@ function statesWhen(description) {
   return WHEN_CUE.test(slice);
 }
 
-function checkSkill(root, relFile, problems) {
+/** Checks shared by SKILL.md and its references. Style rules skip code fences; private tokens are refused everywhere. */
+function checkProse(root, relFile, text, privateRe, problems) {
+  const dir = path.join(root, path.posix.dirname(relFile));
+  text.split('\n').forEach((line, idx) => {
+    if (privateRe.test(line.replace(EXAMPLE_EMAIL_RE, ' '))) {
+      problems.push(problem(relFile, idx + 1, 'private link, path, domain or email'));
+    }
+  });
+  outsideFences(text).forEach((line, idx) => {
+    if (line.includes('—')) problems.push(problem(relFile, idx + 1, 'em dash found; rewrite with comma, colon, or period'));
+    if (line.includes('../')) problems.push(problem(relFile, idx + 1, 'cross-folder relative link (../) forbidden; call sibling via Skill tool'));
+    if (/^ {0,3}\[TODO:/.test(line)) problems.push(problem(relFile, idx + 1, 'unfinished [TODO: placeholder'));
+    for (const m of line.matchAll(/\[[^\]]+\]\(([^)#]+)\)/g)) {
+      const link = m[1];
+      if (/^(https?:|mailto:)/.test(link)) continue;
+      if (!fs.existsSync(path.resolve(dir, link))) {
+        problems.push(problem(relFile, idx + 1, `broken local link '${link}'`));
+      }
+    }
+  });
+}
+
+function checkSkill(root, relFile, privateRe, problems) {
   const parts = relFile.split('/');
   const [, group, name] = parts;
   const relDir = path.posix.dirname(relFile);
@@ -121,6 +154,11 @@ function checkSkill(root, relFile, problems) {
   }
 
   const text = fs.readFileSync(path.join(root, relFile), 'utf8');
+  checkProse(root, relFile, text, privateRe, problems);
+  for (const ref of listReferenceFiles(root, relDir)) {
+    checkProse(root, ref, fs.readFileSync(path.join(root, ref), 'utf8'), privateRe, problems);
+  }
+
   const { data, error } = parseSimpleFrontmatter(relFile, text);
   if (error) {
     problems.push(error);
@@ -197,19 +235,6 @@ function checkSkill(root, relFile, problems) {
       problems.push(problem(relFile, 0, `missing required section '## ${sec}'`));
     }
   }
-  lines.forEach((line, idx) => {
-    if (line.includes('—')) problems.push(problem(relFile, idx + 1, 'em dash found; rewrite with comma, colon, or period'));
-    if (line.includes('../')) problems.push(problem(relFile, idx + 1, 'cross-folder relative link (../) forbidden; call sibling via Skill tool'));
-    if (/^ {0,3}\[TODO:/.test(line)) problems.push(problem(relFile, idx + 1, 'unfinished [TODO: placeholder'));
-    for (const m of line.matchAll(/\[[^\]]+\]\(([^)#]+)\)/g)) {
-      const link = m[1];
-      if (/^(https?:|mailto:)/.test(link)) continue;
-      const target = path.resolve(path.join(root, relDir), link);
-      if (!fs.existsSync(target)) {
-        problems.push(problem(relFile, idx + 1, `broken local link '${link}'`));
-      }
-    }
-  });
 
   return { name, group, userInvoked, lines, externalDeps };
 }
@@ -273,16 +298,18 @@ function checkCallsAndCycles(skills, problems, allowUnshipped) {
   }
 }
 
-function check(root, { allowUnshipped = false } = {}) {
+async function check(root, { allowUnshipped = false } = {}) {
   const problems = [];
   const files = listSkillFiles(root);
   if (files.length === 0) {
     problems.push('skills: no SKILL.md files found');
     return { problems, count: 0 };
   }
+  // ES module, so a CommonJS gate has to import it dynamically.
+  const { PRIVATE_RE } = await import('../../src/schema.mjs');
   const skills = new Map();
   for (const f of files) {
-    const info = checkSkill(root, f, problems);
+    const info = checkSkill(root, f, PRIVATE_RE, problems);
     if (info) skills.set(f, info);
   }
   checkCallsAndCycles(skills, problems, allowUnshipped);

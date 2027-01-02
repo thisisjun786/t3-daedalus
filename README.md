@@ -40,6 +40,8 @@ npm run check && npm test
 # 3. Initialize & validate a repository's Design Map
 daedalus init
 daedalus check
+git add .design-map .github/workflows/design-map.yml
+git commit -m "Add design map"           # goal init refuses uncommitted .design-map/ edits
 
 # 4. Run a Design-Map-gated milestone Goal Ledger (ledger always stored OUTSIDE git)
 daedalus goal init --milestone first-release
@@ -48,6 +50,7 @@ daedalus goal check --gh
 daedalus goal next --gh
 daedalus goal brief <track-id>
 daedalus goal check --final --gh
+daedalus goal archive                    # file the finished ledger before the next goal init
 
 # 5. Audit drift at a checkpoint (read-only, state stored OUTSIDE git)
 daedalus goal audit open --max 10
@@ -79,7 +82,7 @@ The door says what kind of work you want. The dial says how hard to go at it.
 Where `sw` work shows up:
 
 - **Read-only sweeps and single PRs** (`fwsw`, `fusw`, `fcsw`, or `fgsw` on one PR) run inside the session you are in, so your sidebar stays clean. Separate read-only sessions open only when you ask for interactive threads.
-- **Two or more independent PRs** each get their own top-level worktree session, and each session can run its own subagents.
+- **Two or more independent PRs** each get their own top-level worktree session, and each session can run its own subagents. An appointed control tower also opens a dedicated session for a single PR, because it never edits code itself.
 
 ### Ultra Doors (Manual Only)
 
@@ -126,7 +129,8 @@ daedalus check    [--dir <path>] [--check-doc] [--doc <path>]
 daedalus brief    [id] [--dir <path>] [--list] [--agent | --issue]
 daedalus issue    open <id> [--dir <path>] [--dry-run] [--doc <path>] [--title <title>] [--milestone <title>]
 daedalus build    [--dir <path>] [--out <dir>] [--write-doc] [--doc <path>]
-daedalus goal     init --milestone <id> [--dir <path>] [--ledger <path>] [--force]
+daedalus goal     init --milestone <id> [--dir <path>] [--ledger <path>] [--force] [--allow-stale-head]
+daedalus goal     archive [--dir <path>] [--ledger <path>] [--label <tag>]
 daedalus goal     check [--dir <path>] [--ledger <path>] [--final] [--gh]
 daedalus goal     next [--dir <path>] [--ledger <path>] [--gh] [--json]
 daedalus goal     brief <track-id> [--dir <path>] [--ledger <path>] [--blocklist <path>]
