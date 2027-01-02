@@ -9,10 +9,10 @@ import {
   loadBlocklist,
   resolveLedgerPath,
 } from './goal.mjs';
-import { expandHome, resolveOutsideGit } from './private-path.mjs';
+import { expandHome, resolveOutsideGit, writePrivateJson } from './private-path.mjs';
 import { checkCoverage } from './qa-proof.mjs';
 import { qaContractEdits, readContractAt } from './qa.mjs';
-import { DESIGN_MAP_DIR, DesignMapError, loadDesignMap, readJsonFile, writeFileAtomic } from './schema.mjs';
+import { DESIGN_MAP_DIR, DesignMapError, loadDesignMap, readJsonFile } from './schema.mjs';
 
 // The audit file is an append-only record of receipts. Streaks, waves, finding IDs and the stop status are never
 // stored: `evaluateAudit` replays the receipts and derives them, so editing a counter by hand cannot end a loop.
@@ -717,8 +717,6 @@ function withLock(path, fn) {
   }
 }
 
-const save = (path, state) => writeFileAtomic(path, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
@@ -833,10 +831,10 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
     adjudications: [],
   };
   const live = evaluateAudit(state);
-  mkdirSync(dirname(target), { recursive: true });
+  mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   withLock(target, () => {
     need(!existsSync(target), `Audit loop already exists: ${target}. Pass another --loop or --out`, 'AUDIT_EXISTS');
-    save(target, state);
+    writePrivateJson(target, state);
   });
   return { path: target, state, live, warnings };
 }
@@ -1001,7 +999,7 @@ export function recordAudit(receiptPath, options = {}) {
     assertLedgerFrozen(state);
     const next = append(state, live, receipt);
     const after = evaluateAudit(next);
-    save(path, next);
+    writePrivateJson(path, next);
     return { path, type: receipt.type, settled: after.waves.slice(live.waves.length), live: after };
   });
 }

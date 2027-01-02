@@ -11,7 +11,7 @@ import {
   runGit,
   shallowHint,
 } from './check.mjs';
-import { expandHome, resolveOutsideGit } from './private-path.mjs';
+import { expandHome, resolveOutsideGit, writePrivateJson } from './private-path.mjs';
 import { checkCoverage } from './qa-proof.mjs';
 import { QA_CONFIG_PATH, QA_FEATURES_DIR, loadQa, qaScenarios } from './qa.mjs';
 import {
@@ -23,7 +23,6 @@ import {
   loadDesignMap,
   normalizeRepoPath,
   readJsonFile,
-  writeFileAtomic,
 } from './schema.mjs';
 
 export const GOAL_VERSION = 1;
@@ -504,7 +503,7 @@ export function initGoal(dir = process.cwd(), { milestone, ledger, force = false
     tracks: [],
     gates: [],
   };
-  writeFileAtomic(path, `${JSON.stringify(data, null, 2)}\n`);
+  writePrivateJson(path, data);
   return { path, milestone, base: sha, cards: data.cards.length, ledger: data };
 }
 

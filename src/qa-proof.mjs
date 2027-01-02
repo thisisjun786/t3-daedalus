@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { checkAllowedKeys, isPlainObject, probeGitRepo } from './check.mjs';
-import { expandHome, resolveOutsideGit } from './private-path.mjs';
+import { expandHome, resolveOutsideGit, writePrivateJson } from './private-path.mjs';
 import {
   QA_CONFIG_PATH,
   assertValidContract,
@@ -14,7 +14,7 @@ import {
   readContractAt,
   resolveRef,
 } from './qa.mjs';
-import { DesignMapError, readJsonFile, writeFileAtomic } from './schema.mjs';
+import { DesignMapError, readJsonFile } from './schema.mjs';
 
 // A receipt is the only part of a QA run that leaves the host. It carries IDs, states and declared engine names,
 // never output, so nothing a runner printed can leak through it.
@@ -196,7 +196,7 @@ export function storeReceipt(project, receipt) {
       return p?.lane !== lane || p?.signer !== signer || p.ran_at > ranAt || !list(p?.verdicts).every((v) => covered.has(v?.id));
     })
     : [];
-  writeFileAtomic(path, `${JSON.stringify([...kept, receipt], null, 2)}\n`, { mode: 0o600 });
+  writePrivateJson(path, [...kept, receipt]);
   return path;
 }
 

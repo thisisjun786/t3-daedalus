@@ -25,6 +25,23 @@ if [[ -d "$HOME/.cursor/skills" ]]; then
   TARGET_DIRS+=("$HOME/.cursor/skills")
 fi
 
+# Written into every installed copy, never into skills/ here. It holds the name the copy was installed under.
+MARKER=".daedalus-managed"
+
+# True only for a directory this installer created. A link is always the user's, and so is a copy they renamed.
+is_managed() {
+  local dest="$1" recorded=""
+  [[ -d "$dest" && ! -L "$dest" && -f "$dest/$MARKER" ]] || return 1
+  IFS= read -r recorded < "$dest/$MARKER" || true
+  [[ "$recorded" == "$(basename "$dest")" ]]
+}
+
+# Releases before the marker left unstamped copies. They count as ours while SKILL.md still matches the source.
+is_unstamped_copy() {
+  local dest="$1" src="$2"
+  [[ -d "$dest" && ! -L "$dest" && ! -e "$dest/$MARKER" ]] && cmp -s "$dest/SKILL.md" "$src/SKILL.md"
+}
+
 DRY_RUN=false
 UNINSTALL=false
 WITH_CLI=false
@@ -39,6 +56,7 @@ for arg in "$@"; do
       cat <<EOF
 Usage: $(basename "$0") [--dry-run] [--with-cli] [--uninstall]
 Installs all skills under skills/doors/ and skills/primitives/ across local agent runtimes.
+Removes only directories it installed: --uninstall and the cleanup of retired names skip anything else with a notice.
 With --with-cli, also links daedalus, ddl, and design-map into \$DAEDALUS_BIN_DIR (default ~/.local/bin).
 EOF
       exit 0
@@ -71,7 +89,9 @@ if $UNINSTALL; then
       name="$(basename "$src")"
       dest="$dir/$name"
       if [[ -e "$dest" || -L "$dest" ]]; then
-        if $DRY_RUN; then
+        if ! is_managed "$dest" && ! is_unstamped_copy "$dest" "$src"; then
+          echo "Skipped unmanaged $dest (not installed by Daedalus)"
+        elif $DRY_RUN; then
           echo "[dry-run] rm -rf $dest"
         else
           rm -rf "$dest"
@@ -105,7 +125,9 @@ for dir in "${TARGET_DIRS[@]}"; do
   for old in "${LEGACY_SKILLS[@]}"; do
     old_dest="$dir/$old"
     if [[ -e "$old_dest" || -L "$old_dest" ]]; then
-      if $DRY_RUN; then
+      if ! is_managed "$old_dest"; then
+        echo "Skipped unmanaged legacy name $old_dest (not installed by Daedalus)"
+      elif $DRY_RUN; then
         echo "[dry-run] rm -rf $old_dest"
       else
         rm -rf "$old_dest"
@@ -121,6 +143,7 @@ for dir in "${TARGET_DIRS[@]}"; do
     else
       rm -rf "$dest"
       cp -R "$src" "$dest"
+      printf '%s\n' "$name" > "$dest/$MARKER"
       echo "Installed $name -> $dest"
     fi
   done

@@ -1,8 +1,8 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { findGitRoot } from './check.mjs';
-import { DesignMapError } from './schema.mjs';
+import { DesignMapError, writeFileAtomic } from './schema.mjs';
 
 // Ledgers, audits, signing keys and receipts are private state, so they never live in a repository.
 
@@ -34,4 +34,10 @@ export function resolveOutsideGit(rawPath, label, code) {
     }
   }
   return path;
+}
+
+/** Write private state as JSON that only its owner can read. Directories that already exist keep their mode. */
+export function writePrivateJson(path, data) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileAtomic(path, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
 }

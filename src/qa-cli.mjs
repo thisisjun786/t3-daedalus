@@ -26,7 +26,7 @@ import { DesignMapError, loadDesignMap, readJsonFile, writeFileAtomic } from './
 
 const USAGE = `Usage: daedalus qa <command> [options]
 
-  init    [--with-ci [--force]] [--signer <id>] [--dir <repo>]
+  init    [--with-ci [--force]] | --signer <id>  [--dir <repo>]
           Seed .design-map/qa/ and grandfather the currently verified cards.
           --with-ci also writes .github/workflows/qa-offline.yml and qa-proof.yml at the git root, keeping existing files.
           --force lets --with-ci overwrite those two workflows. It never touches the QA contract.
@@ -265,6 +265,9 @@ function runInit(args) {
   if (res.overwritten.length) console.log(`  overwritten: ${res.overwritten.join(', ')}`);
   if (res.skipped.length) console.log(`  skipped (already exists): ${res.skipped.join(', ')}`);
   if (res.grandfathered !== null) console.log(`  grandfathered: ${res.grandfathered} verified cards (this list can only shrink)`);
+  if (res.created.includes(QA_CONFIG_PATH) && !['Cargo.toml', 'package.json'].some((p) => existsSync(resolve(res.root, p)))) {
+    console.log(`  next: set lanes.offline.runner in ${QA_CONFIG_PATH} to your project's test command (found no Cargo.toml or package.json)`);
+  }
   return 0;
 }
 

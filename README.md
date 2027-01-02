@@ -34,6 +34,9 @@ npm run check && npm test
 # 2. Install all 46 skills across local runtimes (and link daedalus/ddl/design-map into ~/.local/bin)
 ./install.sh --with-cli
 
+#    Installed copies carry a `.daedalus-managed` marker. `./install.sh --uninstall` and the cleanup of
+#    retired skill names remove only directories the installer created, and skip everything else with a notice.
+
 # 3. Initialize & validate a repository's Design Map
 daedalus init
 daedalus check
