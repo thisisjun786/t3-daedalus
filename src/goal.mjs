@@ -1,7 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { formatBrief } from './brief.mjs';
 import {
   COMMIT_RE,
@@ -23,6 +26,8 @@ import {
   loadDesignMap,
   normalizeRepoPath,
   readJsonFile,
+  resolveDesignMapDir,
+  writeFileAtomic,
 } from './schema.mjs';
 
 export const GOAL_VERSION = 1;
@@ -31,10 +36,11 @@ export const TRACK_KINDS = ['hygiene', 'harden', 'doc_sync'];
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const FULL_COMMIT_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const LABEL_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const ADR_DIRS = ['docs/decisions', 'docs/adr', 'docs/adrs'];
 
 const LEDGER_KEYS = new Set(['version', 'project', 'milestone', 'base', 'cards', 'tracks', 'gates']);
-const CARD_KEYS = new Set(['id', 'do', 'move', 'external']);
+const CARD_KEYS = new Set(['id', 'was', 'do', 'move', 'external']);
 const TRACK_KEYS = new Set([
   'id', 'kind', 'after', 'door', 'playbook', 'harden', 'writes', 'pr', 'thread', 'merged',
 ]);
@@ -63,6 +69,66 @@ export function defaultLedgerPath(projectId) {
 
 export function resolveLedgerPath(ledger, projectId) {
   return resolveOutsideGit(ledger || defaultLedgerPath(projectId), 'Goal ledger', 'LEDGER_IN_REPO');
+}
+
+/** Ledger text is untrusted here, so reduce it to one safe file name segment. */
+function nameSegment(value) {
+  const text = typeof value === 'string' ? value.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+/, '').slice(0, 64) : '';
+  return text || null;
+}
+
+/** A dangling symlink looks missing to existsSync, yet its target may only be unmounted, so never treat it as free. */
+function ledgerPresent(path) {
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (entry?.isSymbolicLink() && !existsSync(path)) return 'dangling';
+  return Boolean(entry);
+}
+
+const failDangling = (path) => fail(`Goal ledger is a dangling symlink: ${path}. Restore its target or remove the link`, 'LEDGER_DANGLING');
+
+/** Copy a ledger byte for byte into the private archive beside it, never replacing an earlier copy. */
+function copyToArchive(path, raw, { project, suffix, now }) {
+  let ledger = null;
+  try {
+    ledger = JSON.parse(raw.toString('utf8'));
+  } catch {
+    // An unreadable ledger is still worth keeping. Only its file name loses detail.
+  }
+  const stamp = now.toISOString().replace(/\.\d+Z$/, 'Z').replace(/[-:]/g, '');
+  const owner = nameSegment(ledger?.project) ?? nameSegment(project) ?? 'unknown';
+  const hash = createHash('sha256').update(raw).digest('hex').slice(0, 8);
+  const stem = `${owner}-${nameSegment(ledger?.milestone) ?? 'unknown'}-${stamp}-${hash}${suffix}`;
+  const outside = (target) => resolveOutsideGit(target, 'Goal ledger archive', 'LEDGER_IN_REPO');
+  const folder = join(dirname(path), 'archive');
+  outside(join(folder, 'any.json'));
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (lstatSync(folder).isDirectory()) chmodSync(folder, 0o700);
+  // Work on the real directory from here on, so swapping a symlink cannot redirect the copy.
+  const realFolder = realpathSync(folder);
+  for (let n = 1; ; n++) {
+    const target = outside(join(realFolder, `${stem}${n > 1 ? `-${n}` : ''}.json`));
+    try {
+      // Exclusive creation reserves the name against a parallel archive and never follows a planted symlink.
+      closeSync(openSync(target, 'wx', 0o600));
+    } catch (err) {
+      if (err.code === 'EEXIST') continue;
+      throw err;
+    }
+    try {
+      writeFileAtomic(target, raw, { mode: 0o600 });
+      // The original goes away next, so the copy must be on disk first.
+      const fd = openSync(target, 'r+');
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    } catch (err) {
+      rmSync(target, { force: true });
+      throw err;
+    }
+    return target;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -113,6 +179,7 @@ function shapeErrors(ledger) {
 
   entries('cards', CARD_KEYS, (card, label) => {
     const ways = ['do', 'move', 'external'].filter((k) => Object.hasOwn(card, k));
+    if (card.was !== undefined && !isLine(card.was)) errors.push(`${label}.was: must be the card ID at base`);
     if (ways.length !== 1) {
       errors.push(`${label}: needs exactly one of do, move, external (found ${ways.length})`);
     }
@@ -232,8 +299,47 @@ function openCards(map, milestone) {
   );
 }
 
-function partitionErrors(ledger, map, baseMap) {
+/**
+ * Verify every `was` against the base map, the current map and decisions.json. The base commit itself never moves, so
+ * accepted renames are projected onto a copy of the base map and the drift checks run on that.
+ */
+function projectRenames(ledger, map, baseMap, decisions) {
   const errors = [];
+  const renames = new Map();
+  const entries = ledger.cards.filter((c) => c.was !== undefined);
+  if (!entries.length) return { errors, baseMap };
+  if (!baseMap) return { errors: ['cards: renames (was) cannot be verified without the design map at base'], baseMap };
+  const now = new Map(map.items.map((i) => [i.id, i]));
+  const base = new Set(baseMap.items.map((i) => i.id));
+  const openBase = openCards(baseMap, ledger.milestone);
+  const claimed = new Set();
+  for (const { id, was, move } of entries) {
+    const label = `card(${id}).was`;
+    const problems = [];
+    if (was === id) problems.push('must differ from the card ID');
+    if (claimed.has(was)) problems.push(`"${was}" is already claimed by another card`);
+    claimed.add(was);
+    if (!openBase.has(was)) problems.push(`"${was}" was not an incomplete card of milestone "${ledger.milestone}" at base`);
+    if (now.has(was)) problems.push(`"${was}" is still in the design map`);
+    if (base.has(id)) problems.push(`"${id}" already named a card at base`);
+    const item = now.get(id);
+    if (!item) problems.push(`"${id}" is not in the design map`);
+    else {
+      if (item.renamed_from !== was) problems.push(`the map item must declare renamed_from "${was}"`);
+      if (move !== undefined && item.milestone !== move) problems.push(`the renamed card is not in milestone "${move}" yet`);
+    }
+    if (!(decisions?.entries ?? []).some((d) => d.kind === 'changed' && d.item_ids?.includes(id))) {
+      problems.push(`decisions.json needs a "changed" entry whose item_ids include "${id}"`);
+    }
+    if (problems.length) errors.push(...problems.map((p) => `${label}: ${p}`));
+    else renames.set(was, id);
+  }
+  const items = baseMap.items.map((i) => (renames.has(i.id) ? { ...i, id: renames.get(i.id) } : i));
+  return { errors, baseMap: { ...baseMap, items } };
+}
+
+function partitionErrors(ledger, map, baseMapAtCommit, decisions) {
+  const { errors, baseMap } = projectRenames(ledger, map, baseMapAtCommit, decisions);
   const M = ledger.milestone;
   const milestones = knownMilestones(map);
   if (!milestones.has(M)) errors.push(`milestone: unknown milestone "${M}"`);
@@ -249,7 +355,10 @@ function partitionErrors(ledger, map, baseMap) {
     if (listed.has(id)) continue;
     const item = now.get(id);
     if (openNow.has(id)) {
-      if (baseMap && !openBase.has(id)) drift(id, `joined milestone "${M}"`, 'Classify it in the ledger');
+      if (baseMap && !openBase.has(id)) {
+        const old = item.renamed_from;
+        drift(id, `joined milestone "${M}"`, openBase.has(old) ? `Rename its ledger entry and add was: "${old}"` : 'Classify it in the ledger');
+      }
       else errors.push(`card "${id}" is incomplete in milestone "${M}" but missing from the ledger`);
     } else if (!item) drift(id, 'was removed from the map', 'Re-lock base');
     else if (item.milestone !== M) drift(id, `moved to "${item.milestone}"`, 'Add a move entry or re-lock base');
@@ -283,15 +392,15 @@ function partitionErrors(ledger, map, baseMap) {
   return errors;
 }
 
-/** Validate a ledger against the current map and, when available, the map at its base commit. */
-export function validateLedger(ledger, map, baseMap = null) {
+/** Validate a ledger against the current map and decisions and, when available, the map at its base commit. */
+export function validateLedger(ledger, map, baseMap = null, decisions = null) {
   const shape = shapeErrors(ledger);
   if (shape.length) return shape;
   const errors = graphErrors(ledger);
   if (ledger.project !== map.project.id) {
     errors.push(`project: ledger is for "${ledger.project}", repository is "${map.project.id}"`);
   }
-  return [...errors, ...partitionErrors(ledger, map, baseMap)];
+  return [...errors, ...partitionErrors(ledger, map, baseMap, decisions)];
 }
 
 // ---------------------------------------------------------------------------
@@ -317,8 +426,87 @@ function loadBaseMap(root, base) {
   }
 }
 
+/** Remote-tracking default branch candidates as full refs, so a local branch of the same short name cannot shadow one. */
+function remoteDefaultRefs(git) {
+  const sym = git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']);
+  return [...(sym.ok ? [sym.stdout.trim()] : []), 'refs/remotes/origin/main', 'refs/remotes/origin/master'];
+}
+
+const commitOf = (git, rev) => {
+  const res = git(['rev-parse', '--quiet', '--verify', `${rev}^{commit}`]);
+  return res.ok ? res.stdout.trim() : null;
+};
+
+/** A probe must answer from local objects. In a partial clone, git would otherwise fetch what is missing. */
+const localGit = (root) => (args) => runGit(root, args, { env: { GIT_NO_LAZY_FETCH: '1' } });
+
+/**
+ * Compare HEAD with the remote default branch as last fetched. Reads local refs only, so it works offline.
+ * `state` is same, ahead, behind, diverged, unknown (not comparable here) or no-remote.
+ */
+export function checkHeadFreshness(root) {
+  const git = localGit(root);
+  const ref = remoteDefaultRefs(git).find((r) => commitOf(git, r));
+  if (!ref) return { state: 'no-remote' };
+  const head = commitOf(git, 'HEAD');
+  const at = { head, upstream: ref.replace('refs/remotes/', ''), upstreamSha: commitOf(git, ref) };
+  const counts = head && git(['rev-list', '--left-right', '--count', `HEAD...${ref}`]);
+  if (!counts?.ok) return { state: 'unknown', ...at };
+  const [ahead, behind] = counts.stdout.trim().split(/\s+/).map(Number);
+  if (ahead && behind) {
+    // Cut history can hide the common ancestor, which makes an ordinary checkout look diverged.
+    const shallow = git(['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true';
+    return { state: shallow ? 'unknown' : 'diverged', ...at, ahead, behind };
+  }
+  return { state: ahead ? 'ahead' : behind ? 'behind' : 'same', ...at, ahead, behind };
+}
+
+const short = (sha) => sha?.slice(0, 12) ?? 'no commit';
+
+function describeFreshness({ state, head, upstream, upstreamSha, ahead, behind }) {
+  const [local, remote] = [`Local HEAD (${short(head)})`, `${upstream} (${short(upstreamSha)})`];
+  return {
+    behind: `${local} is ${behind} commit(s) behind ${remote}`,
+    diverged: `${local} has diverged from ${remote}: ${ahead} commit(s) ahead, ${behind} behind`,
+    ahead: `${local} is ${ahead} commit(s) ahead of ${remote}`,
+    unknown: `${local} cannot be compared with ${remote}, for example because the clone is shallow`,
+  }[state];
+}
+
+const isStale = ({ state }) => state === 'behind' || state === 'diverged';
+const catchUp = ({ state, upstream }) => (state === 'behind' ? 'run `git pull --ff-only`' : `rebase onto or merge ${upstream}`);
+
+function freshnessWarnings(fresh) {
+  if (isStale(fresh)) return [`${describeFreshness(fresh)}; ${catchUp(fresh)} to check against the latest default branch`];
+  return fresh.state === 'unknown' ? [`${describeFreshness(fresh)}, so this checkout may be stale`] : [];
+}
+
+/**
+ * Run a command with the staleness of its checkout known first. An old map is often why it fails, so errors carry the
+ * warning too.
+ */
+export function withFreshness(dir, fn) {
+  const fresh = checkHeadFreshness(resolveDesignMapDir(dir).root);
+  try {
+    return fn(fresh);
+  } catch (err) {
+    err.warnings = [...new Set([...freshnessWarnings(fresh), ...(err.warnings ?? [])])];
+    throw err;
+  }
+}
+
+export function assertCleanDesignMap(root, reason) {
+  const status = runGit(root, ['status', '--porcelain', '--untracked-files=all', '--', DESIGN_MAP_DIR]);
+  if (!status.ok) fail(`git status failed: ${status.stderr}`, 'GIT_FAILED');
+  if (status.stdout.trim()) fail(`${DESIGN_MAP_DIR}/ has uncommitted changes, so ${reason}. Commit them first`, 'DIRTY_DESIGN_MAP');
+}
+
+const GH_TIMEOUT_MS = 30_000;
+
 function defaultRunGh(args, { cwd }) {
-  return execFileSync('gh', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync('gh', args, {
+    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: GH_TIMEOUT_MS,
+  });
 }
 
 function ghJson(runGh, args, cwd) {
@@ -330,16 +518,24 @@ function ghJson(runGh, args, cwd) {
   }
 }
 
+/** The last fetch may be old. Ask GitHub where the default branch is now. An unusable answer means unknown, not stale. */
+function liveHeadWarnings(map, root, runGh) {
+  const res = ghJson(runGh, ['api', `repos/${map.project.repo}/commits/HEAD`], root);
+  if (res.error) return [`the live default branch was not checked: ${res.error}`];
+  const sha = res.data?.sha;
+  if (typeof sha !== 'string' || !FULL_COMMIT_RE.test(sha)) return [];
+  if (localGit(root)(['merge-base', '--is-ancestor', sha, 'HEAD']).ok) return [];
+  return [`the default branch of ${map.project.repo} is at ${short(sha)} on GitHub, which local HEAD does not contain; run \`git pull --ff-only\``];
+}
+
+/** The default branch that --final scores, or null. Falling back to HEAD would let any checkout approve itself. */
 function resolveFinalRef(root) {
-  const sym = runGit(root, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']);
-  if (sym.ok && sym.stdout.trim()) {
-    const ref = sym.stdout.trim();
-    if (runGit(root, ['rev-parse', '--verify', `${ref}^{commit}`]).ok) return ref;
+  const git = (args) => runGit(root, args);
+  for (const ref of [...remoteDefaultRefs(git), 'refs/heads/main', 'refs/heads/master']) {
+    const sha = commitOf(git, ref);
+    if (sha) return { ref, sha };
   }
-  for (const candidate of ['refs/heads/main', 'refs/heads/master']) {
-    if (runGit(root, ['rev-parse', '--verify', `${candidate}^{commit}`]).ok) return candidate;
-  }
-  return 'HEAD';
+  return null;
 }
 
 /** An adopted QA contract must be proven at the final commit: every offline scenario plus the capped release journeys. */
@@ -365,7 +561,18 @@ function finalErrors(ledger, map, root, lookup, warnings) {
   const errors = [];
   const items = new Map(map.items.map((i) => [i.id, i]));
   const hint = shallowHint(root);
-  const targetRef = resolveFinalRef(root);
+  const target = resolveFinalRef(root);
+  if (!target) return ['final: no default branch found (origin/HEAD, main or master). Run `git remote set-head origin --auto`'];
+  const targetRef = target.ref;
+  try {
+    assertCleanDesignMap(root, 'the checked map is not the committed one');
+  } catch (err) {
+    errors.push(`final: ${err.message}`);
+  }
+  const head = commitOf((args) => runGit(root, args), 'HEAD');
+  if (head !== target.sha) {
+    errors.push(`final: HEAD (${short(head)}) is not ${targetRef} (${short(target.sha)}). Run \`git pull --ff-only\` on the default branch, or pass --dir <worktree> at that commit`);
+  }
   for (const entry of ledger.cards) {
     const item = items.get(entry.id);
     if (!item) continue;
@@ -430,6 +637,10 @@ function writeWarnings(tracks) {
 
 function githubWarnings(ledger, map, root, runGh) {
   const warnings = [];
+  const repo = ghJson(runGh, ['repo', 'view', map.project.repo, '--json', 'deleteBranchOnMerge'], root);
+  if (repo.data?.deleteBranchOnMerge === false) {
+    warnings.push(`${map.project.repo} keeps merged PR branches. Enable "Automatically delete head branches" (delete_branch_on_merge) in the GitHub repository settings`);
+  }
   const prs = ghJson(runGh, [
     'pr', 'list', '--repo', map.project.repo, '--state', 'open', '--limit', '200', '--json', 'number,files',
   ], root);
@@ -477,7 +688,13 @@ function githubWarnings(ledger, map, root, runGh) {
 // Commands
 // ---------------------------------------------------------------------------
 
-export function initGoal(dir = process.cwd(), { milestone, ledger, force = false } = {}) {
+export function initGoal(dir = process.cwd(), {
+  milestone, ledger, force = false, allowStaleHead = false, now = new Date(),
+} = {}) {
+  return withFreshness(dir, (fresh) => seedLedger(dir, fresh, { milestone, ledger, force, allowStaleHead, now }));
+}
+
+function seedLedger(dir, fresh, { milestone, ledger, force, allowStaleHead, now }) {
   const loaded = loadDesignMap(dir);
   const { root, map } = loaded;
   checkLoadedDesignMap(loaded);
@@ -487,12 +704,18 @@ export function initGoal(dir = process.cwd(), { milestone, ledger, force = false
   if (!milestones.has(milestone)) {
     fail(`Unknown milestone "${milestone}". Known: ${[...milestones].join(', ') || 'none'}`, 'UNKNOWN_MILESTONE');
   }
-  if (existsSync(path) && !force) {
-    fail(`Goal ledger already exists: ${path} (use --force to replace it)`, 'LEDGER_EXISTS');
-  }
+  const present = ledgerPresent(path);
+  if (present && !force) fail(`Goal ledger already exists: ${path} (use --force to replace it)`, 'LEDGER_EXISTS');
+  if (present === 'dangling') failDangling(path);
   const base = runGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']);
   const sha = base.stdout.trim();
   if (!base.ok || !FULL_COMMIT_RE.test(sha)) fail(`Cannot read HEAD of the target repository: ${base.stderr}`, 'GIT_FAILED');
+
+  assertCleanDesignMap(root, 'the base commit would not match the map the cards come from');
+  if (isStale(fresh) && !allowStaleHead) {
+    const fix = catchUp(fresh);
+    fail(`${describeFreshness(fresh)}. ${fix[0].toUpperCase()}${fix.slice(1)} first or pass --allow-stale-head.`, 'STALE_HEAD');
+  }
 
   const data = {
     version: GOAL_VERSION,
@@ -503,23 +726,68 @@ export function initGoal(dir = process.cwd(), { milestone, ledger, force = false
     tracks: [],
     gates: [],
   };
+  const backup = present
+    ? copyToArchive(path, readFileSync(path), { project: map.project.id, suffix: '-pre-force', now })
+    : null;
   writePrivateJson(path, data);
-  return { path, milestone, base: sha, cards: data.cards.length, ledger: data };
+  return {
+    path, milestone, base: sha, cards: data.cards.length, ledger: data, backup,
+    warnings: fresh.state === 'ahead'
+      ? [`${describeFreshness(fresh)}, so the ledger base is not on the default branch yet`]
+      : freshnessWarnings(fresh),
+  };
+}
+
+/**
+ * Move the active ledger into the archive. Neither the ledger nor the map is validated, because a ledger is usually
+ * archived after the map has moved on from it.
+ */
+export function archiveGoal(dir = process.cwd(), { ledger, label, now = new Date() } = {}) {
+  if (label !== undefined && (typeof label !== 'string' || !LABEL_RE.test(label) || label.includes('..'))) {
+    fail('--label: use 1 to 64 letters, digits, ".", "_" or "-", without ".."', 'USAGE');
+  }
+  let project = null;
+  try {
+    const map = readJsonFile(join(resolveDesignMapDir(dir).dir, 'map.json'), `${DESIGN_MAP_DIR}/map.json`);
+    project = map?.project?.id;
+    if (!ledger && !(typeof project === 'string' && ID_RE.test(project))) {
+      fail(`${DESIGN_MAP_DIR}/map.json has no usable project.id, so pass --ledger <path>`, 'INVALID_PROJECT');
+    }
+  } catch (err) {
+    // The map only locates the default ledger and helps name the archive.
+    if (!ledger) throw err;
+  }
+  const path = resolveLedgerPath(ledger, project);
+  const present = ledgerPresent(path);
+  if (!present) fail(`Goal ledger not found: ${path}`, 'LEDGER_NOT_FOUND');
+  if (present === 'dangling') failDangling(path);
+  const raw = readFileSync(path);
+  const archived = copyToArchive(path, raw, { project, suffix: label === undefined ? '' : `_${label}`, now });
+  if (!readFileSync(path).equals(raw)) {
+    fail(`The goal ledger changed while it was being archived, so it was kept. Run archive again. Earlier copy: ${archived}`, 'LEDGER_CHANGED');
+  }
+  rmSync(path);
+  return { path, archived };
 }
 
 /** Load and validate everything. Throws VALIDATION_FAILED when any hard invariant breaks. */
-function openGoal(dir, { ledger: ledgerPath, final = false, gh = false, runGh = defaultRunGh } = {}) {
+function openGoal(dir, options) {
+  return withFreshness(dir, (fresh) => loadGoal(dir, fresh, options));
+}
+
+function loadGoal(dir, fresh, { ledger: ledgerPath, final = false, gh = false, runGh = defaultRunGh } = {}) {
   const loaded = loadDesignMap(dir);
   const { root, map } = loaded;
   checkLoadedDesignMap(loaded);
   const path = resolveLedgerPath(ledgerPath, map.project.id);
   const ledger = readJsonFile(path, `goal ledger ${path}`);
 
-  const warnings = [];
+  const warnings = freshnessWarnings(fresh);
   const errors = [];
   let baseMap = null;
   const repo = probeGitRepo(root);
   if (repo === 'repo') {
+    if (gh) warnings.push(...liveHeadWarnings(map, root, runGh));
     if (typeof ledger?.base === 'string' && COMMIT_RE.test(ledger.base)) {
       const base = loadBaseMap(root, ledger.base);
       baseMap = base.map ?? null;
@@ -532,8 +800,9 @@ function openGoal(dir, { ledger: ledgerPath, final = false, gh = false, runGh = 
     warnings.push('target is not a git repository, so drift since base was not checked');
   }
 
-  errors.push(...validateLedger(ledger, map, baseMap));
+  errors.push(...validateLedger(ledger, map, baseMap, loaded.decisions));
   if (final && repo === 'repo' && !shapeErrors(ledger).length) {
+    if (!ledger.cards.length && !ledger.gates.length) warnings.push('empty ledger: no cards or gates to verify');
     errors.push(...finalErrors(ledger, map, root, { gh, runGh }, warnings));
   }
   const readMerge = mergeReader({ map, root }, { gh, runGh });
@@ -624,6 +893,7 @@ export function nextTracks(dir = process.cwd(), options = {}) {
   // Only merge state needs GitHub here. The slower issue and overlap warnings belong to `goal check --gh`.
   const goal = openGoal(dir, { ...options, gh: false, final: false });
   const { map, decisions, ledger, warnings } = goal;
+  if (options.gh) warnings.push(...liveHeadWarnings(map, goal.root, options.runGh ?? defaultRunGh));
   const readMerge = mergeReader(goal, options);
   const byId = new Map(ledger.tracks.map((t) => [t.id, t]));
   const items = new Map(map.items.map((i) => [i.id, i]));

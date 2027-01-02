@@ -319,7 +319,9 @@ describe('shipped entry points', { concurrency: true }, () => {
       ['list', 'brief', '--list=false'], ['agent', 'brief', 'core/bootstrap-guard', '--agent=false'],
       ['issue', 'brief', 'core/bootstrap-guard', '--issue=false'],
       ['dry-run', 'issue', 'open', 'core/bootstrap-guard', '--dry-run=false'], ['write-doc', 'build', '--write-doc=false'],
-      ['final', 'goal', 'check', '--final=false'], ['gh', 'goal', 'next', '--gh=false'], ['json', 'goal', 'next', '--json=false'],
+      ['final', 'goal', 'check', '--final=false'], ['gh', 'goal', 'next', '--gh=false'],
+      ['allow-stale-head', 'goal', 'init', '--allow-stale-head=false'], ['allow-stale-head', 'goal', 'init', '--allow-stale-head=true'],
+      ['json', 'goal', 'next', '--json=false'],
       ['no-gh', 'goal', 'audit', 'open', '--no-gh=false'], ['public', 'goal', 'audit', 'packet', '--public=false'],
       ['help', 'init', '--help=false'], ['version', '--version=false'],
     ];
@@ -591,6 +593,91 @@ describe('shipped entry points', { concurrency: true }, () => {
     await fx.expect(0, ...final);
     assert.match(await fx.expect(1, 'goal', 'check', '--fnal'), /Unknown option --fnal/);
     assert.equal(await fx.git('status', '--porcelain'), '', 'ledger, audit and receipts never touch the repository');
+  });
+});
+
+describe('goal milestones across a moving default branch', () => {
+  it('refuses a stale checkout, backs up on --force, and archives a drifted ledger before the next milestone', async () => {
+    const fx = await adoptedRepo({ scenarios: SCENARIOS, signedLanes: ['signed-lane'] });
+    const origin = temp('origin');
+    await fx.git('init', '-q', '--bare', '-b', 'main', origin);
+    await fx.git('remote', 'add', 'origin', origin);
+    write(fx.path('NOTES.md'), 'Landed by someone else.\n');
+    const tip = await fx.commit('remote work');
+    await fx.git('push', '-q', '-u', 'origin', 'main');
+    await fx.git('reset', '-q', '--hard', fx.base);
+    // The guard must work from the last fetch alone.
+    await fx.git('remote', 'set-url', 'origin', join(origin, 'gone'));
+
+    const goals = join(fx.home, '.local/share/t3-workflow/goals');
+    const ledger = join(goals, 'shop.json');
+    const archive = join(goals, 'archive');
+    const init = ['goal', 'init', '--milestone', 'first-release'];
+    matchAll(await fx.expect(1, ...init), [/^Local HEAD \(\w+\) is 1 commit\(s\) behind origin\/main \(\w+\)\. Run `git pull --ff-only` first or pass --allow-stale-head\.$/m]);
+    assert.equal(existsSync(ledger), false);
+    matchAll(await fx.expect(0, ...init, '--allow-stale-head'), [/^Seeded 2 cards/m, /^warning: Local HEAD/m]);
+    edit(ledger, (goal) => {
+      goal.tracks = [{ id: 'T1', door: 'fg', playbook: 'feature' }];
+      for (const card of goal.cards) card.do = ['T1'];
+    });
+    for (const sub of ['check', 'next']) {
+      const res = await fx.cli('goal', sub);
+      assert.equal(res.status, 0, res.stderr);
+      assert.match(res.stderr, /^warning: Local HEAD .* behind origin\/main/m);
+    }
+    matchAll(await fx.expect(1, 'goal', 'check', '--final'), [/^warning: Local HEAD .* behind/m, /final: HEAD \(\w+\) is not refs\/remotes\/origin\/main/]);
+    assert.match(await fx.expect(1, 'goal', 'init', '--milestone', 'nope', '--force'), /warning: Local HEAD[\s\S]*Unknown milestone/);
+
+    await fx.git('merge', '-q', '--ff-only', 'origin/main');
+    const old = readFileSync(ledger, 'utf8');
+    const forced = await fx.expect(0, ...init, '--force');
+    assert.doesNotMatch(forced, /Local HEAD/);
+    const backup = forced.match(/^ {2}backup: (.+)$/m)[1];
+    assert.ok(backup.startsWith(join(archive, 'shop-first-release-')) && backup.endsWith('-pre-force.json'), backup);
+    assert.equal(readFileSync(backup, 'utf8'), old);
+    assert.equal(readJson(ledger).base, tip);
+
+    edit(ledger, (goal) => {
+      goal.tracks = [{ id: 'T1', door: 'fg', playbook: 'feature' }];
+      for (const card of goal.cards) card.do = ['T1'];
+    });
+    await fx.expect(0, 'goal', 'check');
+
+    // A recorded rename keeps the ledger valid at its original base. An unrecorded one is drift.
+    edit(fx.path(FEATURE), (feature) => {
+      for (const s of feature.scenarios) s.cards = s.cards.map((id) => (id === 'core/catalog' ? 'core/listing' : id));
+    });
+    edit(fx.path(MAP), (map) => { Object.assign(map.items[1], { id: 'core/listing', renamed_from: 'core/catalog' }); });
+    assert.match(await fx.expect(1, 'goal', 'check'), /"core\/listing" joined .*add was: "core\/catalog"/);
+    edit(ledger, (goal) => { Object.assign(goal.cards[1], { id: 'core/listing', was: 'core/catalog' }); });
+    assert.match(await fx.expect(1, 'goal', 'check'), /needs a "changed" entry/);
+    edit(fx.path('.design-map/decisions.json'), (d) => {
+      d.entries.push({ id: 'rename-catalog', kind: 'changed', date: '2026-05-01', title: 'Names', now: 'Listing', was: 'Catalog', item_ids: ['core/listing'] });
+    });
+    await fx.expect(0, 'goal', 'check');
+    assert.match(await fx.expect(1, ...init, '--force'), /uncommitted changes/);
+    await fx.commit('rename a card');
+    await fx.expect(0, 'goal', 'check');
+    assert.equal(readJson(ledger).base, tip, 'the base never moves');
+    assert.match(await fx.expect(1, 'goal', 'check', '--final'), /final: HEAD \(\w+\) is not refs\/remotes\/origin\/main/);
+
+    // The map moves on again, so the finished ledger can no longer pass any check.
+    edit(fx.path(MAP), (map) => { map.items[1].renamed_from = 'core/other'; });
+    await fx.expect(1, 'goal', 'check');
+    for (const label of ['../up', 'a/b', 'a..b', 'a b']) assert.match(await fx.expect(1, 'goal', 'archive', '--label', label), /--label: use/);
+    const done = readFileSync(ledger, 'utf8');
+    const out = await fx.expect(0, 'goal', 'archive', '--label', 'v1');
+    const archived = out.match(/^Archived goal ledger -> (.+)$/m)[1];
+    assert.match(archived.slice(archive.length), /^\/shop-first-release-\d{8}T\d{6}Z-[0-9a-f]{8}_v1\.json$/);
+    assert.match(out, /next: run `daedalus goal init --milestone <id>`/);
+    assert.equal(readFileSync(archived, 'utf8'), done);
+    assert.deepEqual([statSync(archived).mode & 0o777, statSync(archive).mode & 0o777], [0o600, 0o700]);
+    assert.equal(existsSync(ledger), false);
+    assert.match(await fx.expect(1, 'goal', 'archive'), /Goal ledger not found/);
+    assert.equal(readdirSync(archive).length, 2);
+    await fx.git('checkout', '-q', '--', MAP);
+    await fx.expect(0, ...init);
+    assert.equal(await fx.git('status', '--porcelain'), '');
   });
 });
 

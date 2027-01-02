@@ -57,8 +57,8 @@ const GIT_LOCATION_ENV = [
   'GIT_PREFIX',
 ];
 
-export function runGit(root, args, { input } = {}) {
-  const env = { ...process.env, LC_ALL: 'C' };
+export function runGit(root, args, { input, env: extraEnv } = {}) {
+  const env = { ...process.env, LC_ALL: 'C', ...extraEnv };
   for (const key of GIT_LOCATION_ENV) delete env[key];
   const res = spawnSync('git', ['-C', root, ...args], {
     env,
@@ -600,6 +600,19 @@ export function checkLoadedDesignMap(
         checkAllowedKeys(item.proof, ALLOWED_PROOF_KEYS, `${label}.proof`, errors);
       }
     }
+  }
+
+  // A rename names an ID that is gone, so it needs the complete list of active IDs.
+  const renamedFrom = new Set();
+  for (const item of Array.isArray(map.items) ? map.items : []) {
+    const old = item?.renamed_from;
+    if (old === undefined) continue;
+    const label = `item(${item.id ?? 'unknown'}).renamed_from`;
+    if (typeof old !== 'string' || !ITEM_ID_RE.test(old)) errors.push(`${label}: must match /^[a-z0-9-]+\\/[a-z0-9-]+$/`);
+    else if (old === item.id) errors.push(`${label}: must differ from the item id`);
+    else if (itemIds.has(old)) errors.push(`${label}: "${old}" is still an active item`);
+    else if (renamedFrom.has(old)) errors.push(`${label}: "${old}" is already claimed by another item`);
+    else renamedFrom.add(old);
   }
 
   const proofCommits = verifyGitCommits ? checkProofCommits(root, proofs, errors) : 0;
