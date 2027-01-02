@@ -48,7 +48,7 @@ Read [references/routing.md](./references/routing.md) for 2-axis stakes-based mo
 - Never use the uncensored model for routine swarms; reserve it for `fullsend` refusal-fallback cases and `fre` reverse engineering slices.
 - In every remote `environmentId` worker brief, state explicitly that the worker is already running locally on that target host and must not call `t3_environment_link` or remote T3 tools.
 - For remote linked environments, always lock the model FIRST by domain with Opus 5.6 as the default on mixed or ambiguous work (reserve Astra for narrow specialist tracks; never swap Opus to Astra just to force a specific host pool), then check zero-token quota headroom (`t3 usage limits` locally and via read-only 1-line SSH to one representative host per pool from the coordinator; never use SSH for task execution) and place the session on a host with > 5% remaining quota for that model in order: Linux worker pool -> linked Mac workers -> local coordinator host, substituting models only when all compatible pools are exhausted or OS-locked. Verify authenticated providers, reachable commits, and host concurrency/isolation limits before dispatching.
-- Label a suspected cause as unverified or leave it out of the brief; for read-only investigators and auditors, always leave it out.
+- Leave every unverified hunch or suspected cause out of worker briefs, execute and read-only alike; send the observed symptom instead.
 - Never let two workers write the same file under `isolation: "shared"`.
 - In `read-only` mode, forbid every local or remote worker from modifying files or running mutating commands.
 - Never poll a running `delegate_task` with `task_status` + `sleep` loops or wrap it in blind retry scripts. Because `mode: "wait"` timeouts do not cancel the child, always call `task_cancel` on the timed-out or abandoned `taskId` before any retry, fallback switch, or script exit, cap retries tightly (never infinite), check that the work is not already recorded before relaunching, and use `mode: "async"` reactive wakeups (or `t3_thread_wait` with an adequate timeout when waiting explicitly). Never include infra-only hosts in general-dev batch worker target lists (explicit image-generation GPU jobs excepted).
@@ -63,5 +63,5 @@ Before reporting, confirm:
 
 1. Every local and remote slice either landed with real proof or is explicitly marked `ISSUES` / `BLOCKED`.
 2. In `read-only` mode, no files were modified on any host.
-3. Every dispatched brief had all five parts, the mix matching its task shape, and no user-layer chatter or unlabeled hunches.
+3. Every dispatched brief had all five parts, the mix matching its task shape, and no user-layer chatter or unverified hunches.
 4. In `execute` mode, the combined result was verified as a whole rather than trusting isolated worker summaries.

@@ -15,7 +15,7 @@ Turn rapid, raw ideas into working builds in small visible steps without drownin
 
 1. **Rotify:** State the core loop in one sentence, name the smallest playable or runnable first slice, and park every extra idea on a `later` list.
 2. **Bones first:** Build working data flow, structure, and layout zone by zone before polish, styling, or speculative abstractions. Apply numeric tweaks literally.
-3. **Explore by building (visual, UX, or creative work with an open direction):** List the obvious cliche defaults for this kind of screen or piece and discard them first. Then ship 2 to 3 genuinely different runnable prototypes behind one switcher instead of debating a prose plan. Once a direction is picked, delete the losing variants and the switcher. Skip this step when the direction is already set.
+3. **Explore by building (visual, UX, or creative work with an open direction):** List the obvious cliche defaults for this kind of screen or piece and discard them first. Then ship 2 to 3 genuinely different runnable prototypes behind one switcher instead of debating a prose plan. Build them before asking for a direction, even where a prototype playbook suggests picking from references first; the user picks from the running variants. Once a direction is picked, delete the losing variants and the switcher. Skip this step when the direction is already set.
 4. **Checkpoint, try, revert:** Create a clean git checkpoint before bold changes, run and verify something working right away, and revert cleanly if an attempt is worse instead of layering broken patches.
 5. **Respond to cues:**
    - `let me cook` / `let him cook`: capture full intent first; do not interrupt productive momentum.

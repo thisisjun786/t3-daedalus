@@ -76,7 +76,7 @@ The coordinator confirms intent with the user once (the `decode` confirmation). 
 
 | Task shape | `Door / Playbook:` line | What the mix adds |
 |---|---|---|
-| New feature, prototype, UI, creative exploration | `fg + cook + devkit (feature or prototype, opening-a-pr)` | Bones first and anti-overcook. For open visual, UX, or creative choices: list and discard the cliche defaults, then ship runnable prototypes behind a switcher instead of debating prose plans |
+| New feature, prototype, UI, creative exploration | `fg + cook + devkit (feature, prototype, or visual-parity for matching an existing screen; opening-a-pr)` | Bones first and anti-overcook. For open visual, UX, or creative choices: list and discard the cliche defaults, then ship runnable prototypes behind a switcher instead of debating prose plans |
 | Core engine, hot path, performance, trailing post-merge lane | `fg + harden + devkit (perf-issue, opening-a-pr) + benchmark-checklist` | Physical and algorithmic ceiling math ("why not 2x?"), aggressive production-code deletion, past fixes turned into property tests, implicit invariants proven or broken |
 | Ordinary bug fix, refactor, docs, ops | `fg + devkit (bug-fix or the matching playbook, opening-a-pr)` | Nothing beyond the floor; keep the diff on the asked change |
 | Read-only research, root cause, blind audit | `fw` or `fc` | Symptom-only blind brief: fixed refs, symptoms and scope, and observable proof requirements. No preferred answer, prior rationalization, or leading hunch |
