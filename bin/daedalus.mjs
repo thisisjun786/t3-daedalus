@@ -20,6 +20,7 @@ import {
   recordAudit,
 } from '../src/audit.mjs';
 import {
+  archiveGoal,
   checkGoal,
   formatGoalCheck,
   formatNext,
@@ -68,10 +69,15 @@ Commands:
   serve    [--data <dir>] [--host 127.0.0.1] [--port 8796]
            Run the zero-dependency multi-project web hub and JSON API server.
 
-  goal     init --milestone <id> [--dir <repo>] [--ledger <path>] [--force]
+  goal     init --milestone <id> [--dir <repo>] [--ledger <path>] [--force] [--allow-stale-head]
            Seed a private ledger with every incomplete card in the milestone.
+           --force first backs up the ledger it replaces. Refuses uncommitted .design-map/ edits, and a HEAD that is
+           behind or diverged from the last fetched default branch unless --allow-stale-head is given.
+           archive [--dir <repo>] [--ledger <path>] [--label <tag>]
+           Move the active ledger into archive/ beside it, even when it no longer matches the map.
            check [--dir <repo>] [--ledger <path>] [--final] [--gh]
-           Validate the card partition, track graph and gates. --final requires proof of completion.
+           Validate the card partition, track graph and gates. --final requires proof of completion,
+           a clean .design-map/ and HEAD at the default branch.
            next [--dir <repo>] [--ledger <path>] [--gh] [--json]
            List tracks ready to launch, and why the others are blocked.
            brief <track-id> [--dir <repo>] [--ledger <path>] [--blocklist <path>]
@@ -109,7 +115,7 @@ Global Options:
 
 const SWITCHES = new Set([
   'help', 'version', 'force', 'check-doc', 'list', 'agent', 'issue', 'dry-run', 'write-doc',
-  'final', 'gh', 'no-gh', 'json', 'public',
+  'final', 'gh', 'no-gh', 'json', 'public', 'allow-stale-head',
 ]);
 
 function parseArgs(argv) {
@@ -133,6 +139,7 @@ function parseArgs(argv) {
     'title',
     'milestone',
     'ledger',
+    'label',
     'blocklist',
     'loop',
     'max',
@@ -176,7 +183,8 @@ function parseArgs(argv) {
 }
 
 const GOAL_USAGE = {
-  init: { flags: ['dir', 'ledger', 'milestone', 'force'], args: 0 },
+  init: { flags: ['dir', 'ledger', 'milestone', 'force', 'allow-stale-head'], args: 0 },
+  archive: { flags: ['dir', 'ledger', 'label'], args: 0 },
   check: { flags: ['dir', 'ledger', 'final', 'gh'], args: 0 },
   next: { flags: ['dir', 'ledger', 'gh', 'json'], args: 0 },
   brief: { flags: ['dir', 'ledger', 'blocklist'], args: 1 },
@@ -193,7 +201,7 @@ function assertGoalArgs(sub, args, flags) {
   const usage = Object.hasOwn(GOAL_USAGE, sub ?? '') ? GOAL_USAGE[sub] : null;
   if (!usage || args.length !== usage.args) {
     throw new Error(
-      'Usage: daedalus goal <init --milestone <id> | check [--final] [--gh] | next [--gh] [--json] | brief <track-id> | audit ...> [--dir <repo>] [--ledger <path>]',
+      'Usage: daedalus goal <init --milestone <id> [--force] [--allow-stale-head] | archive [--label <tag>] | check [--final] [--gh] | next [--gh] [--json] | brief <track-id> | audit ...> [--dir <repo>] [--ledger <path>]',
     );
   }
   assertGoalFlags(usage, `goal ${sub}`, flags);
@@ -224,7 +232,7 @@ function runAuditCommand([sub, ...args], flags, dir) {
       const { state } = res;
       console.log(`Opened audit loop ${state.loop} at ${state.sha.slice(0, 12)} -> ${res.path}`);
       console.log(`  scope: ${state.scope.cards.length} cards, ${state.scope.gates.length} gates, ${state.contract_edits.length} contract edits since base, budget ${state.max}`);
-      console.log(`  next: run \`daedalus goal audit next${flags.out ? ` --file '${res.path.replaceAll("'", `'\\''`)}'` : ''}\``);
+      console.log(`  next: run \`daedalus goal audit next${flags.out || flags.ledger ? ` --file '${res.path.replaceAll("'", `'\\''`)}'` : ''}\``);
       return;
     }
     case 'next': {
@@ -257,9 +265,19 @@ function runGoalCommand([sub, ...args], flags, dir) {
         runAuditCommand(args, flags, dir);
         return;
       case 'init': {
-        const res = initGoal(dir, { ...options, milestone: flags.milestone, force: flags.force === true });
+        const res = initGoal(dir, {
+          ...options, milestone: flags.milestone, force: flags.force === true, allowStaleHead: flags['allow-stale-head'] === true,
+        });
+        warn(res.warnings);
         console.log(`Seeded ${res.cards} cards of milestone "${res.milestone}" at base ${res.base.slice(0, 12)} -> ${res.path}`);
+        if (res.backup) console.log(`  backup: ${res.backup}`);
         console.log('  next: give each card do, move or external, add tracks and gates, then run `daedalus goal check`');
+        return;
+      }
+      case 'archive': {
+        const res = archiveGoal(dir, { ledger: flags.ledger, label: flags.label });
+        console.log(`Archived goal ledger -> ${res.archived}`);
+        console.log('  next: run `daedalus goal init --milestone <id>`');
         return;
       }
       case 'check': {

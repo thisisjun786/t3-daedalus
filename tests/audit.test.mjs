@@ -694,6 +694,94 @@ describe('goal audit open', () => {
   });
 });
 
+describe('goal audit across milestones and renames', () => {
+  /** Record empty passes until the loop stops. */
+  const converge = (fx, state) => {
+    state.passes = [];
+    while (evaluateAudit(state).current) runWave(state);
+    writeJson(fx.out, state);
+    assert.equal(evaluateAudit(state).status, 'converged');
+  };
+
+  it('never reports a converged loop for another ledger', () => {
+    const fx = fixture([card('core/a'), card('core/b'), card('core/next', { milestone: 'm2' })]);
+    fx.lock(['core/a', 'core/b']);
+    const first = fx.open().state;
+    converge(fx, first);
+    assert.equal(nextAudit({ file: fx.out }).status, 'converged');
+    const saved = process.env.HOME;
+    process.env.HOME = fx.home;
+    try {
+      const { path } = fx.open({ out: undefined });
+      converge({ ...fx, out: path }, JSON.parse(readFileSync(path, 'utf8')));
+      assert.equal(nextAudit({ dir: fx.root }).status, 'converged');
+      const old = readFileSync(fx.ledger, 'utf8');
+      const m2 = { ...JSON.parse(old), milestone: 'm2', cards: [{ id: 'core/next', do: ['T1'] }] };
+      writeJson(fx.ledger, m2);
+      for (const options of [{ dir: fx.root }, { file: path }]) throwsCode(() => nextAudit(options), 'LEDGER_CHANGED');
+      assert.match(formatPacket(packetAudit({ dir: fx.root })), /ledger changed after this loop opened/);
+      rmSync(fx.ledger);
+      throwsCode(() => nextAudit({ dir: fx.root }), 'LEDGER_CHANGED');
+
+      // The m1 ledger sat at another path and is intact, but the active ledger is for m2.
+      const custom = join(fx.home, 'custom.json');
+      writeFileSync(custom, old);
+      const loop = JSON.parse(readFileSync(path, 'utf8'));
+      writeJson(path, { ...loop, ledger: { ...loop.ledger, path: custom } });
+      assert.equal(nextAudit({ dir: fx.root }).status, 'converged');
+      writeJson(fx.ledger, m2);
+      throwsCode(() => nextAudit({ dir: fx.root }), 'LEDGER_CHANGED', /for milestone "m1", but the active ledger is for "m2"/);
+      assert.equal(nextAudit({ file: path }).status, 'converged');
+    } finally {
+      process.env.HOME = saved;
+    }
+  });
+
+  it('lists every rename as a possible weakening with both versions side by side', () => {
+    const fx = fixture();
+    const same = card('core/a');
+    fx.setMap([
+      card('core/a2', { renamed_from: 'core/a' }),
+      card('core/b2', { renamed_from: 'core/b', done_when: ['Resume mostly works (test)', 'Resume keeps results (test)'] }),
+    ], [{ id: 'd1', kind: 'changed', date: '2026-05-01', title: 'Names', now: 'New', was: 'Old', item_ids: ['core/a2', 'core/b2'] }]);
+    fx.commit();
+    fx.lock(['core/a2', 'core/b2']);
+    const ledger = JSON.parse(readFileSync(fx.ledger, 'utf8'));
+    ledger.cards = ledger.cards.map((c) => ({ ...c, was: c.id.slice(0, -1) }));
+    writeJson(fx.ledger, ledger);
+    const { state } = fx.open();
+    const edits = new Map(state.contract_edits.map((e) => [e.id, e]));
+    assert.deepEqual([...edits.keys()].sort(), ['contract:core/a2', 'contract:core/b2', 'contract:decision:d1']);
+    for (const id of ['a', 'b']) {
+      const e = edits.get(`contract:core/${id}2`);
+      assert.deepEqual([e.change, e.from, e.may_weaken, Object.keys(e.fields)], ['renamed', `core/${id}`, true, ['done_when', 'must_keep', 'not_enough']]);
+    }
+    assert.deepEqual(edits.get('contract:core/a2').fields.must_keep, { before: same.must_keep, after: same.must_keep });
+    assert.equal(edits.get('contract:core/b2').fields.done_when.after[0], 'Resume mostly works (test)');
+    const brief = nextAudit({ file: fx.out }).seats.find((s) => s.lens === 'L4').brief;
+    assert.match(brief, /`contract:core\/b2` renamed from `core\/b`[\s\S]*done_when before: .*keeps order[\s\S]*done_when after: .*mostly works/);
+    assert.match(formatPacket(packetAudit({ file: fx.out })), /`contract:core\/a2` renamed from `core\/a` \(may weaken\)/);
+
+    for (const seat of ['O-L1', 'A-L2', 'A-L3', 'O-L4']) {
+      state.passes.push(pass(state, 1, seat, seat === 'O-L1' ? [raw('Simpler', { ref: 'core/a2' })] : []));
+    }
+    state.adjudications.push(adjudication(state, 1, [withDeparture({ requirement: undefined })]));
+    throwsCode(() => evaluateAudit(state), 'DEPARTURE_REJECTED', /touches contract:core\/a2/);
+  });
+
+  it('warns about a stale checkout on success and on refusal', () => {
+    const fx = fixture();
+    const tip = fx.commit();
+    git(fx.root, 'update-ref', 'refs/remotes/origin/main', tip);
+    git(fx.root, 'reset', '-q', '--hard', fx.base);
+    const stale = (list) => list.filter((w) => /is 1 commit\(s\) behind origin\/main/.test(w)).length;
+    const { warnings, state } = fx.open();
+    assert.deepEqual([stale(warnings), stale(state.baseline.warnings)], [1, 1]);
+    fx.setMap([card('core/a'), card('core/b', { current_gap: 'Edited.' })]);
+    assert.throws(() => fx.open({ out: join(fx.home, 'two.json') }), (err) => err.code === 'DIRTY_DESIGN_MAP' && stale(err.warnings) === 1);
+  });
+});
+
 describe('bias-free briefs', () => {
   it('sends no exclusions in wave 1 or the zoom-out, and bare coordinates otherwise', () => {
     const fx = fixture();

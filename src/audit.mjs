@@ -4,10 +4,13 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { probeGitRepo, runGit } from './check.mjs';
 import {
+  assertCleanDesignMap,
   checkGoal,
+  defaultLedgerPath,
   findPrivateLeaks,
   loadBlocklist,
   resolveLedgerPath,
+  withFreshness,
 } from './goal.mjs';
 import { expandHome, resolveOutsideGit, writePrivateJson } from './private-path.mjs';
 import { checkCoverage } from './qa-proof.mjs';
@@ -98,14 +101,23 @@ function onlyKeys(obj, allowed, label) {
 
 /**
  * Compare two design map trees. `may_weaken` marks an edit that dropped or reworded something the base promised.
- * It is a reason to look, not a verdict.
+ * It is a reason to look, not a verdict. A card in `renames` ({ was, id }) is always listed with every field side by side,
+ * because a new name can carry a smaller promise.
  */
-export function contractEdits(before, after) {
+export function contractEdits(before, after, renames = []) {
   const edits = [];
   const index = (list) => new Map((list ?? []).map((x) => [x.id, x]));
   const entries = (v) => (Array.isArray(v) ? v : []);
 
   const [oldCards, newCards] = [index(before.map?.items), index(after.map?.items)];
+  for (const { was, id } of renames) {
+    const [a, b] = [oldCards.get(was), newCards.get(id)];
+    const fields = Object.fromEntries(CONTRACT_FIELDS.filter((f) => (a?.[f] ?? b?.[f] ?? null) !== null)
+      .map((f) => [f, { before: a?.[f] ?? null, after: b?.[f] ?? null }]));
+    edits.push({ id: `contract:${id}`, change: 'renamed', from: was, may_weaken: true, fields });
+    oldCards.delete(was);
+    newCards.delete(id);
+  }
   for (const id of new Set([...oldCards.keys(), ...newCards.keys()])) {
     const [a, b] = [oldCards.get(id), newCards.get(id)];
     const fields = {};
@@ -721,6 +733,18 @@ function withLock(path, fn) {
 // Commands
 // ---------------------------------------------------------------------------
 
+/** With no --file, the newest loop may belong to an earlier milestone whose ledger sits at another path. */
+function assertActiveMilestone(state) {
+  const active = defaultLedgerPath(state.project);
+  if (state.ledger.path === active || !existsSync(active)) return;
+  const { milestone } = readJsonFile(active, `goal ledger ${active}`) ?? {};
+  need(
+    milestone === state.milestone,
+    `The newest audit loop "${state.loop}" is for milestone "${state.milestone}", but the active ledger is for "${milestone}". Open a new loop or pass --file`,
+    'LEDGER_CHANGED',
+  );
+}
+
 function parseMax(max) {
   if (max === undefined) return DEFAULT_MAX_PASSES;
   const n = /^\d+$/.test(String(max)) ? Number(max) : NaN;
@@ -752,7 +776,12 @@ function checkSuiteReceipts(root, sha, { gh, runGh }) {
   ];
 }
 
-export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, max, gh = true, runGh, now = new Date() } = {}) {
+export function openAudit(dir = process.cwd(), options = {}) {
+  // The baseline check reports a stale checkout on success. This adds it to every refusal as well.
+  return withFreshness(dir, () => startLoop(dir, options));
+}
+
+function startLoop(dir, { ledger: ledgerPath, out, loop, max, gh = true, runGh, now = new Date() }) {
   const passes = parseMax(max);
   const { root, map } = loadDesignMap(dir);
   const path = resolveLedgerPath(ledgerPath, map.project?.id);
@@ -779,12 +808,7 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
 
   const status = runGit(root, ['status', '--porcelain', '--untracked-files=all']);
   need(status.ok, `git status failed: ${status.stderr}`, 'GIT_FAILED');
-  const mapStatus = runGit(root, ['status', '--porcelain', '--untracked-files=all', '--', DESIGN_MAP_DIR]);
-  need(
-    mapStatus.ok && !mapStatus.stdout.trim(),
-    `${DESIGN_MAP_DIR}/ has uncommitted changes, so the pinned commit would not match the checked map. Commit them first`,
-    'DIRTY_DESIGN_MAP',
-  );
+  assertCleanDesignMap(root, 'the pinned commit would not match the checked map');
 
   const warnings = [...baseline.warnings];
   if (status.stdout.trim()) warnings.push('the checkout has uncommitted changes, which this loop does not audit');
@@ -824,7 +848,7 @@ export function openAudit(dir = process.cwd(), { ledger: ledgerPath, out, loop, 
     },
     cards: after.map.items.map((i) => i.id),
     requirements: requirementRefs(after.map, after.decisions, gates),
-    contract_edits: before.map ? contractEdits(before, after) : [],
+    contract_edits: before.map ? contractEdits(before, after, ledger.cards.filter((c) => c.was !== undefined)) : [],
     passes: [],
     refills: [],
     omissions: [],
@@ -869,7 +893,9 @@ function renderPassBrief(state, seat, { scope, exclusions, edits }) {
   if (edits.length) {
     lines.push('', '## Contract edits since the goal was locked', '', 'Each one needs a recorded decision behind it. Cover every ID.', '');
     for (const e of edits) {
-      lines.push(`- \`${e.id}\` ${e.change}${e.may_weaken ? ' (dropped or reworded a promise)' : ''}`);
+      const note = e.change === 'renamed' ? ` from \`${e.from}\` (compare every field, the new name may promise less)`
+        : e.may_weaken ? ' (dropped or reworded a promise)' : '';
+      lines.push(`- \`${e.id}\` ${e.change}${note}`);
       for (const [field, { before, after }] of Object.entries(e.fields)) {
         lines.push(`  - ${field} before: ${JSON.stringify(before)}`, `  - ${field} after: ${JSON.stringify(after)}`);
       }
@@ -900,6 +926,9 @@ function renderPassBrief(state, seat, { scope, exclusions, edits }) {
 
 export function nextAudit(options = {}) {
   const { path, state, live } = loadAudit(options);
+  // A stopped loop answers only for the ledger it audited, so check that before reporting any status.
+  assertLedgerFrozen(state);
+  if (!options.file) assertActiveMilestone(state);
   const out = {
     loop: state.loop,
     file: path,
@@ -914,7 +943,6 @@ export function nextAudit(options = {}) {
     pending: [],
   };
   if (!live.current) return out;
-  assertLedgerFrozen(state);
   const { open, seats, ordinal, exclusions, pending } = live.current;
   out.action = open.length ? 'launch' : 'adjudicate';
   out.pending = pending;
@@ -1095,7 +1123,7 @@ export function formatPacket(p) {
     '',
     `- Pinned commit: \`${p.sha}\` (ledger base \`${p.base}\`)`,
     `- Lenses run: ${p.lenses.join(', ') || 'none'} · zoom-out ${p.zoom_out_spent ? 'run' : 'not run'} · omitted seats ${p.omitted}`,
-    `- Contract edits since base: ${p.contract_edits.map((e) => `\`${e.id}\` ${e.change}${e.may_weaken ? ' (may weaken)' : ''}`).join(', ') || 'none'}`,
+    `- Contract edits since base: ${p.contract_edits.map((e) => `\`${e.id}\` ${e.change}${e.from ? ` from \`${e.from}\`` : ''}${e.may_weaken ? ' (may weaken)' : ''}`).join(', ') || 'none'}`,
     ...p.waves.filter((w) => w.uncovered.length).map((w) => `- Wave ${w.wave} left uncovered: ${w.uncovered.join(', ')}`),
     ...p.warnings.map((w) => `- Warning: ${flat(w)}`),
     ...section('1. Fix now', 'Unmet requirements and defects. The active session fixes these immediately.', p.fix_now, entry(['minor_reason'])),

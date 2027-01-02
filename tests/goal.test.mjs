@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
@@ -11,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { checkDesignMap } from '../src/check.mjs';
 import { DEFAULT_POLICY, PRIVATE_RE } from '../src/schema.mjs';
 import {
-  checkGoal, findCycle, findPrivateLeaks, initGoal, nextTracks, renderGoalBrief, validateLedger, writesOverlap,
+  archiveGoal, checkGoal, checkHeadFreshness, findCycle, findPrivateLeaks, initGoal, nextTracks, renderGoalBrief, validateLedger, writesOverlap,
 } from '../src/goal.mjs';
 import { createSigner } from '../src/qa-cli.mjs';
 import { runQa } from '../src/qa-run.mjs';
@@ -254,6 +255,293 @@ describe('goal init', () => {
   });
 });
 
+const NOW = new Date('2026-05-01T02:03:04.567Z');
+const archiveOf = (fx) => join(dirname(fx.ledger), 'archive');
+const hashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);
+const modeOf = (path) => statSync(path).mode & 0o777;
+
+describe('goal archive', () => {
+  const start = (data = ledgerOf([{ id: 'core/gone', do: ['T1'] }], [track('T1')])) => {
+    const fx = fixture([card('core/a')]);
+    fx.save(data);
+    return { fx, raw: readFileSync(fx.ledger, 'utf8'), archive: (options) => archiveGoal(fx.root, { ledger: fx.ledger, now: NOW, ...options }) };
+  };
+
+  it('moves a drifted ledger byte for byte into a private archive, then lets init start over', () => {
+    const { fx, raw, archive } = start();
+    assert.notEqual(issuesOf(() => checkGoal(fx.root, { ledger: fx.ledger })), '', 'the ledger no longer matches the map');
+    mkdirSync(archiveOf(fx), { mode: 0o755 });
+    const { archived } = archive();
+    const name = `demo-m1-20260501T020304Z-${hashOf(raw)}.json`;
+    assert.equal(archived, join(archiveOf(fx), name));
+    assert.equal(readFileSync(archived, 'utf8'), raw);
+    assert.equal(existsSync(fx.ledger), false);
+    if (process.platform !== 'win32') assert.deepEqual([modeOf(archived), modeOf(archiveOf(fx))], [0o600, 0o700]);
+    assert.equal(initGoal(fx.root, { milestone: 'm1', ledger: fx.ledger }).backup, null);
+    assert.throws(() => archiveGoal(fx.root, { ledger: join(dirname(fx.ledger), 'none.json') }), { code: 'LEDGER_NOT_FOUND' });
+    assert.deepEqual(readdirSync(archiveOf(fx)), [name]);
+  });
+
+  it('never replaces an earlier copy from the same second, nor follows a symlink planted at the name', () => {
+    const { fx, raw, archive } = start();
+    const victim = join(tempDir(), 'victim');
+    mkdirSync(archiveOf(fx));
+    const stem = `demo-m1-20260501T020304Z-${hashOf(raw)}_v1`;
+    symlinkSync(victim, join(archiveOf(fx), `${stem}.json`));
+    for (const n of [2, 3]) {
+      writeFileSync(fx.ledger, raw);
+      assert.equal(archive({ label: 'v1' }).archived, join(archiveOf(fx), `${stem}-${n}.json`));
+    }
+    assert.equal(existsSync(victim), false);
+    assert.equal(readdirSync(archiveOf(fx)).length, 3, 'no temporary files are left');
+  });
+
+  it('accepts only a label that is a plain file name part', () => {
+    const { fx, raw, archive } = start();
+    for (const label of ['', ' ', 'a/b', 'a\\b', '..', 'a..b', 'a b', 'a\n', 'é', 'x'.repeat(65), true, null]) {
+      assert.throws(() => archive({ label }), { code: 'USAGE' }, String(label));
+    }
+    assert.equal(readFileSync(fx.ledger, 'utf8'), raw);
+    assert.equal(existsSync(archiveOf(fx)), false);
+    assert.match(archive({ label: 'x'.repeat(64) }).archived, /_x{64}\.json$/);
+  });
+
+  it('archives unreadable ledgers and hostile names, with or without a readable map', () => {
+    for (const [text, name] of [
+      ['{broken', 'demo-unknown'], ['null', 'demo-unknown'], ['{"project":7,"milestone":"m1"}', 'demo-m1'],
+      ['{"project":"../../up","milestone":"v2/../beta one"}', 'up-v2-..-beta-one'], ['{"project":"..","milestone":"\u2603"}', 'demo-unknown'],
+    ]) {
+      const { fx, archive } = start();
+      writeFileSync(fx.ledger, text);
+      const { archived } = archive();
+      assert.equal(archived, join(archiveOf(fx), `${name}-20260501T020304Z-${hashOf(text)}.json`));
+      assert.equal(readFileSync(archived, 'utf8'), text);
+    }
+    const { fx, archive } = start();
+    writeFileSync(join(fx.root, '.design-map/map.json'), '{broken');
+    assert.throws(() => archive({ ledger: undefined }), { code: 'INVALID_JSON' });
+    writeJson(join(fx.root, '.design-map/map.json'), { project: { id: '../x' } });
+    assert.throws(() => archive({ ledger: undefined }), { code: 'INVALID_PROJECT' });
+    writeFileSync(join(fx.root, '.design-map/map.json'), '{broken');
+    writeFileSync(fx.ledger, '{broken');
+    assert.match(archive().archived, /unknown-unknown-20260501T020304Z-\w{8}\.json$/);
+  });
+
+  it('keeps the active ledger when the archive is inside git or cannot be written', () => {
+    const { fx, raw, archive } = start();
+    assert.throws(() => archive({ ledger: join(fx.root, 'goal.json') }), { code: 'LEDGER_IN_REPO' });
+    symlinkSync(join(fx.root, 'src'), archiveOf(fx));
+    assert.throws(() => archive(), { code: 'LEDGER_IN_REPO' });
+    assert.throws(() => initGoal(fx.root, { milestone: 'm1', ledger: fx.ledger, force: true }), { code: 'LEDGER_IN_REPO' });
+    assert.deepEqual(readdirSync(join(fx.root, 'src')), ['index.mjs']);
+    rmSync(archiveOf(fx));
+    writeFileSync(archiveOf(fx), 'a file, not a directory');
+    assert.throws(() => archive());
+    assert.throws(() => initGoal(fx.root, { milestone: 'm1', ledger: fx.ledger, force: true }));
+    assert.equal(readFileSync(fx.ledger, 'utf8'), raw);
+  });
+
+  it('keeps an edit that lands while the ledger is being copied', () => {
+    const { fx, raw, archive } = start();
+    // The clock is read after the ledger, so this edit lands between the snapshot and the removal.
+    const now = { toISOString: () => { writeFileSync(fx.ledger, `${raw}\n`); return NOW.toISOString(); } };
+    for (const run of [() => archive({ now }), () => initGoal(fx.root, { milestone: 'm1', ledger: fx.ledger, force: true, now })]) {
+      writeFileSync(fx.ledger, raw);
+      assert.throws(run, { code: 'LEDGER_CHANGED' });
+      assert.equal(readFileSync(fx.ledger, 'utf8'), `${raw}\n`);
+    }
+  });
+
+  it('treats a dangling symlink as an existing ledger everywhere', () => {
+    const { fx, archive } = start();
+    rmSync(fx.ledger);
+    const target = join(tempDir(), 'unmounted.json');
+    symlinkSync(target, fx.ledger);
+    const init = (force) => () => initGoal(fx.root, { milestone: 'm1', ledger: fx.ledger, force });
+    assert.throws(init(false), { code: 'LEDGER_EXISTS' });
+    assert.throws(init(true), { code: 'LEDGER_DANGLING' });
+    assert.throws(() => archive(), { code: 'LEDGER_DANGLING' });
+    assert.deepEqual([existsSync(target), existsSync(archiveOf(fx))], [false, false]);
+  });
+
+  it('backs up the ledger that init --force replaces, named after the old milestone', () => {
+    const { fx, raw } = start();
+    const options = { milestone: 'm2', ledger: fx.ledger, force: true, now: NOW };
+    const { backup } = initGoal(fx.root, options);
+    assert.equal(backup, join(archiveOf(fx), `demo-m1-20260501T020304Z-${hashOf(raw)}-pre-force.json`));
+    assert.equal(readFileSync(backup, 'utf8'), raw);
+    if (process.platform !== 'win32') assert.equal(modeOf(backup), 0o600);
+    assert.equal(JSON.parse(readFileSync(fx.ledger, 'utf8')).milestone, 'm2');
+    writeFileSync(fx.ledger, '{broken');
+    assert.equal(readFileSync(initGoal(fx.root, options).backup, 'utf8'), '{broken');
+    rmSync(fx.ledger);
+    assert.equal(initGoal(fx.root, options).backup, null);
+  });
+});
+
+describe('stale HEAD', () => {
+  /** A checkout whose remote-tracking `ref` is `behind` commits ahead of HEAD. No remote exists, so a fetch would fail. */
+  const staleFixture = (ref = 'refs/remotes/origin/main', behind = 2) => {
+    const fx = fixture([card('core/a')]);
+    let tip = fx.base;
+    for (let i = 0; i < behind; i++) tip = fx.commit(`remote ${i}`);
+    git(fx.root, 'update-ref', ref, tip);
+    git(fx.root, 'reset', '-q', '--hard', fx.base);
+    return { ...fx, tip };
+  };
+
+  it('compares with origin/HEAD, then origin/main, then origin/master', () => {
+    const fx = staleFixture('refs/remotes/origin/master', 1);
+    const at = () => {
+      const { state, upstream } = checkHeadFreshness(fx.root);
+      return [state, upstream];
+    };
+    assert.deepEqual(at(), ['behind', 'origin/master']);
+    git(fx.root, 'update-ref', 'refs/remotes/origin/main', fx.base);
+    assert.deepEqual(at(), ['same', 'origin/main']);
+    git(fx.root, 'update-ref', 'refs/remotes/origin/release/next', fx.tip);
+    git(fx.root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/release/next');
+    assert.deepEqual(at(), ['behind', 'origin/release/next']);
+    git(fx.root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/pruned');
+    assert.deepEqual(at(), ['same', 'origin/main'], 'a dangling origin/HEAD falls back');
+    // A local branch with the same short name must not shadow the remote-tracking ref.
+    git(fx.root, 'update-ref', 'refs/heads/origin/main', fx.tip);
+    assert.deepEqual(at(), ['same', 'origin/main']);
+    fx.commit('local work');
+    assert.deepEqual(at(), ['ahead', 'origin/main']);
+    git(fx.root, 'update-ref', 'refs/remotes/origin/main', fx.tip);
+    assert.deepEqual(at(), ['diverged', 'origin/main']);
+  });
+
+  it('reports no-remote or unknown instead of guessing', () => {
+    assert.equal(checkHeadFreshness(fixture([card('core/a')]).root).state, 'no-remote');
+    assert.equal(checkHeadFreshness(tempDir()).state, 'no-remote');
+    const unborn = tempDir();
+    git(unborn, 'init', '-q');
+    assert.equal(checkHeadFreshness(unborn).state, 'no-remote');
+
+    // The remote moved by one commit, but the depth-1 history cannot show that HEAD is its parent.
+    const fx = fixture([card('core/a')]);
+    const clone = join(tempDir(), 'clone');
+    git(fx.root, 'clone', '-q', '--depth', '1', `file://${fx.root}`, clone);
+    fx.commit('remote work');
+    git(clone, 'fetch', '-q', '--depth', '1');
+    const fresh = checkHeadFreshness(clone);
+    assert.deepEqual([fresh.state, fresh.ahead, fresh.behind], ['unknown', 1, 1]);
+    const res = initGoal(clone, { milestone: 'm1', ledger: fx.ledger });
+    writeJson(fx.ledger, { ...ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]), base: res.base });
+    const live = checkGoal(clone, { ledger: fx.ledger, gh: true, runGh: ([kind]) => (kind === 'api' ? JSON.stringify({ sha: FAKE_SHA }) : '[]') });
+    assert.match(live.warnings.join(), /shallow clone cannot tell whether local HEAD contains it/);
+    assert.doesNotMatch(live.warnings.join(), /does not contain/);
+    assert.match(res.warnings.join(), /cannot be compared with origin\/main .*may be stale/);
+  });
+
+  it('works offline in a blobless clone', () => {
+    const fx = fixture([card('core/a')]);
+    git(fx.root, 'config', 'uploadpack.allowFilter', 'true');
+    const clone = join(tempDir(), 'clone');
+    git(fx.root, 'clone', '-q', '--filter=blob:none', `file://${fx.root}`, clone);
+    fx.setMap([card('core/a'), card('core/b')]);
+    fx.commit('remote map');
+    git(clone, 'fetch', '-q');
+    assert.equal(checkHeadFreshness(clone).state, 'behind');
+    git(clone, 'remote', 'set-url', 'origin', join(clone, 'gone'));
+    assert.equal(checkHeadFreshness(clone).state, 'behind');
+    // Reading a map that the filter left out still needs a fetch, so the probe's offline setting must not leak.
+    git(clone, 'remote', 'set-url', 'origin', `file://${fx.root}`);
+    git(clone, 'reset', '-q', '--hard', 'origin/main');
+    writeJson(fx.ledger, { ...ledgerOf([{ id: 'core/a', do: ['T1'] }, { id: 'core/b', do: ['T1'] }], [track('T1')]), base: git(clone, 'rev-parse', 'HEAD') });
+    assert.deepEqual(checkGoal(clone, { ledger: fx.ledger }).warnings, []);
+  });
+
+  it('refuses init without touching the ledger unless the caller allows it', () => {
+    const fx = staleFixture();
+    const options = { milestone: 'm1', ledger: fx.ledger, force: true };
+    fx.save(ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]));
+    const raw = readFileSync(fx.ledger, 'utf8');
+    const short = (sha) => sha.slice(0, 12);
+    assert.throws(() => initGoal(fx.root, options), {
+      code: 'STALE_HEAD',
+      message: `Local HEAD (${short(fx.base)}) is 2 commit(s) behind origin/main (${short(fx.tip)}). Run \`git pull --ff-only\` first or pass --allow-stale-head.`,
+    });
+    assert.equal(readFileSync(fx.ledger, 'utf8'), raw);
+    assert.equal(existsSync(archiveOf(fx)), false);
+    const res = initGoal(fx.root, { ...options, allowStaleHead: true });
+    assert.equal(res.base, fx.base);
+    assert.match(res.warnings.join(), /2 commit\(s\) behind origin\/main/);
+    git(fx.root, 'merge', '-q', '--ff-only', 'refs/remotes/origin/main');
+    assert.deepEqual(initGoal(fx.root, options).warnings, []);
+    fx.commit('local work');
+    assert.match(initGoal(fx.root, options).warnings.join(), /1 commit\(s\) ahead of origin\/main .*not on the default branch yet/);
+    git(fx.root, 'reset', '-q', '--hard', fx.base);
+    fx.commit('diverging work');
+    assert.throws(() => initGoal(fx.root, options), { code: 'STALE_HEAD', message: /diverged from origin\/main .* Rebase onto or merge origin\/main first/ });
+    assert.equal(initGoal(fx.root, { ...options, allowStaleHead: true }).warnings.length, 1);
+  });
+
+  it('refuses init while the design map has uncommitted edits', () => {
+    const fx = fixture([card('core/a')]);
+    const init = () => initGoal(fx.root, { milestone: 'm1', ledger: fx.ledger });
+    writeFileSync(join(fx.root, 'notes.txt'), 'unrelated');
+    writeJson(join(fx.root, '.design-map/evidence/new.json'), { ref: 'x', kind: 'doc', date: '2026-05-01', finding: 'x' });
+    assert.throws(init, { code: 'DIRTY_DESIGN_MAP' });
+    rmSync(join(fx.root, '.design-map/evidence'), { recursive: true });
+    fx.setMap([card('core/a'), card('core/b')]);
+    assert.throws(init, { code: 'DIRTY_DESIGN_MAP' });
+    assert.equal(existsSync(fx.ledger), false);
+    fx.commit();
+    init();
+  });
+
+  it('carries the staleness warning on failures that the old checkout may explain', () => {
+    const fx = staleFixture();
+    fx.save(ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]));
+    const stale = (code) => (err) => err.code === code && err.warnings.filter((w) => /behind origin\/main/.test(w)).length === 1;
+    assert.throws(() => initGoal(fx.root, { milestone: 'nope', ledger: fx.ledger }), stale('UNKNOWN_MILESTONE'));
+    fx.save(ledgerOf([], [], [], { milestone: 'nope' }));
+    assert.throws(() => checkGoal(fx.root, { ledger: fx.ledger }), stale('VALIDATION_FAILED'));
+    fx.setMap([card('core/a', { scene: '' })]);
+    assert.throws(() => checkGoal(fx.root, { ledger: fx.ledger }), stale('VALIDATION_FAILED'));
+    writeFileSync(join(fx.root, '.design-map/map.json'), '{broken');
+    assert.throws(() => nextTracks(fx.root, { ledger: fx.ledger }), stale('INVALID_JSON'));
+  });
+
+  it('asks GitHub for the live default branch with --gh and tolerates unusable answers', () => {
+    const fx = fixture([card('core/a')]);
+    fx.save(ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]));
+    const head = fx.commit('local work');
+    const warningsFor = (read, reply) => read(fx.root, {
+      ledger: fx.ledger, gh: true, runGh: (args) => (args.join(' ') === 'api repos/org/demo/commits/HEAD' ? reply : '[]'),
+    }).warnings;
+    for (const read of [checkGoal, nextTracks]) {
+      for (const sha of [head, fx.base]) assert.deepEqual(warningsFor(read, JSON.stringify({ sha })), []);
+      for (const reply of ['[]', '{}', 'null', '{"sha":7}', '{"sha":"--all"}']) assert.deepEqual(warningsFor(read, reply), [], reply);
+      assert.match(warningsFor(read, '').join(), /live default branch was not checked/);
+      assert.match(warningsFor(read, JSON.stringify({ sha: FAKE_SHA })).join(), /org\/demo is at deadbeefdead on GitHub, which local HEAD does not contain/);
+    }
+  });
+
+  it('warns in check and next, and fails --final', () => {
+    const fx = staleFixture();
+    fx.save(ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]));
+    const warning = /^Local HEAD \(\w+\) is 2 commit\(s\) behind origin\/main \(\w+\); run `git pull --ff-only` to check against the latest default branch$/;
+    for (const read of [checkGoal, nextTracks]) {
+      const { warnings } = read(fx.root, { ledger: fx.ledger });
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], warning);
+    }
+    const final = () => issuesOf(() => checkGoal(fx.root, { ledger: fx.ledger, final: true }));
+    assert.match(final(), /^final: HEAD \(\w+\) is not refs\/remotes\/origin\/main \(\w+\)\. Run `git pull --ff-only`.*--dir <worktree>/m);
+    git(fx.root, 'merge', '-q', '--ff-only', 'refs/remotes/origin/main');
+    assert.doesNotMatch(final(), /HEAD/);
+    // A stale local main must not stand in for the remote one.
+    git(fx.root, 'checkout', '-q', '-b', 'topic');
+    fx.commit('topic work');
+    git(fx.root, 'branch', '-q', '-f', 'main');
+    assert.match(final(), /is not refs\/remotes\/origin\/main/);
+  });
+});
+
 describe('goal ledger invariants', () => {
   const map = mapOf([card('core/a'), card('core/b')]);
   const valid = () => ledgerOf([{ id: 'core/a', do: ['T1'] }, { id: 'core/b', external: 'vendor' }], [track('T1')]);
@@ -361,6 +649,84 @@ describe('goal ledger invariants', () => {
   });
 });
 
+describe('verified card renames', () => {
+  const M1 = { milestone: 'm1' };
+  const base = mapOf([card('core/a', M1), card('core/b', M1), card('core/done', verified(FAKE_SHA)), card('core/m2', { milestone: 'm2' })]);
+  const changed = (...ids) => ({ entries: [{ id: 'd1', kind: 'changed', date: '2026-05-01', title: 'Names', now: 'New', was: 'Old', item_ids: ids }] });
+  const rest = base.items.slice(1);
+  const renamed = (overrides) => card('core/new', { renamed_from: 'core/a', ...overrides });
+  const check = (cards, items, decisions = changed('core/new'), baseMap = base) =>
+    validateLedger(ledgerOf(cards, [track('T1')]), mapOf(items), baseMap, decisions).join('\n');
+  const other = { id: 'core/b', do: ['T1'] };
+  const entry = { id: 'core/new', was: 'core/a', do: ['T1'] };
+
+  it('accepts a rename only when ledger, map, base and decisions agree', () => {
+    assert.equal(check([entry, other], [renamed(), ...rest]), '');
+    assert.equal(check([{ id: 'core/new', was: 'core/a', external: 'vendor' }, other], [renamed(), ...rest]), '');
+    for (const [label, cards, items, decisions, pattern] of [
+      ['no map claim', [entry, other], [card('core/new'), ...rest], undefined, /must declare renamed_from "core\/a"/],
+      ['other map claim', [entry, other], [renamed({ renamed_from: 'core/x' }), ...rest], undefined, /must declare renamed_from "core\/a"/],
+      ['no decision', [entry, other], [renamed(), ...rest], { entries: [] }, /needs a "changed" entry/],
+      ['decision for another card', [entry, other], [renamed(), ...rest], changed('core/b'), /needs a "changed" entry/],
+      ['wrong kind', [entry, other], [renamed(), ...rest], { entries: [{ ...changed('core/new').entries[0], kind: 'decided' }] }, /needs a "changed" entry/],
+      ['old card kept', [entry, other], [renamed(), ...base.items], undefined, /"core\/a" is still in the design map/],
+      ['finished at base', [{ ...entry, was: 'core/done' }, other], [renamed({ renamed_from: 'core/done' }), rest[0], rest[2], base.items[0]], undefined, /was not an incomplete card of milestone "m1"/],
+      ['other milestone at base', [{ ...entry, was: 'core/m2' }, other], [renamed({ renamed_from: 'core/m2' }), rest[0], base.items[0]], undefined, /was not an incomplete card/],
+      ['never existed', [{ ...entry, was: 'core/x' }, other], [renamed({ renamed_from: 'core/x' }), ...rest], undefined, /was not an incomplete card/],
+      ['self', [{ id: 'core/a', was: 'core/a', do: ['T1'] }, other], base.items, changed('core/a'), /must differ from the card ID/],
+      ['reused base ID', [{ id: 'core/b', was: 'core/a', do: ['T1'] }], [card('core/b', { renamed_from: 'core/a' })], changed('core/b'), /"core\/b" already named a card at base/],
+      ['swap', [{ id: 'core/b', was: 'core/a', do: ['T1'] }, { id: 'core/a', was: 'core/b', do: ['T1'] }],
+        [card('core/b', { renamed_from: 'core/a' }), card('core/a', { renamed_from: 'core/b' })], changed('core/a', 'core/b'), /already named a card at base/],
+      ['one old card, two claims', [entry, { ...entry, id: 'core/new2' }, other],
+        [renamed(), card('core/new2', { renamed_from: 'core/a' }), ...rest], changed('core/new', 'core/new2'), /already claimed by another card/],
+      ['missing new card', [entry, other], rest, undefined, /"core\/new" is not in the design map/],
+      ['bad shape', [{ ...entry, was: 7 }, other], [renamed(), ...rest], undefined, /was: must be the card ID at base/],
+    ]) assert.match(check(cards, items, decisions), pattern, label);
+    assert.match(check([entry, other], [renamed(), ...rest], undefined, null), /cannot be verified without the design map at base/);
+  });
+
+  it('accepts a renamed card that moved to the milestone the ledger names', () => {
+    const move = { id: 'core/new', was: 'core/a', move: 'm2' };
+    assert.equal(check([move, other], [renamed({ milestone: 'm2' }), ...rest]), '');
+    assert.match(check([move, other], [renamed({ milestone: 'm3' }), ...rest]), /not in milestone "m2"/);
+    assert.match(check([move, other], [renamed(), ...rest]), /not in milestone "m2" yet/);
+  });
+
+  it('covers a batch with one decision, and still catches dropped and unmapped cards', () => {
+    const names = Array.from({ length: 42 }, (_, i) => `core/c${i}`);
+    const big = mapOf(names.map((id) => card(id)));
+    const now = names.map((id) => card(`${id}-v2`, { renamed_from: id }));
+    const cards = now.map(({ id, renamed_from: was }) => ({ id, was, do: ['T1'] }));
+    const decisions = changed(...now.map((i) => i.id));
+    assert.equal(check(cards, now, decisions, big), '');
+    assert.match(check(cards.slice(1), now.slice(1), decisions, big), /drift: card "core\/c0" was removed/);
+    assert.match(check(cards, [...now, card('core/extra')], decisions, big), /drift: card "core\/extra" joined milestone/);
+    assert.match(check(cards.slice(1), now, decisions, big), /"core\/c0-v2" joined .*add was: "core\/c0"/);
+  });
+
+  it('validates renamed_from in the map, and verifies a rename against the real base commit', () => {
+    const fx = fixture([card('core/a'), card('core/b')]);
+    for (const [items, pattern] of [
+      [[card('core/a', { renamed_from: 'Bad ID' })], /renamed_from: must match/],
+      [[card('core/a', { renamed_from: 7 })], /renamed_from: must match/],
+      [[card('core/a', { renamed_from: 'core/a' })], /must differ from the item id/],
+      [[card('core/a', { renamed_from: 'core/b' }), card('core/b')], /"core\/b" is still an active item/],
+      [[card('core/a', { renamed_from: 'core/x' }), card('core/b', { renamed_from: 'core/x' })], /already claimed by another item/],
+    ]) {
+      fx.setMap(items);
+      assert.match(issuesOf(() => checkDesignMap(fx.root)), pattern);
+    }
+    fx.setMap([card('core/a2', { renamed_from: 'core/a' }), card('core/b')]);
+    fx.save(ledgerOf([{ id: 'core/a2', was: 'core/a', do: ['T1'] }, { id: 'core/b', do: ['T1'] }], [track('T1')]));
+    const read = () => checkGoal(fx.root, { ledger: fx.ledger });
+    assert.match(issuesOf(read), /needs a "changed" entry/);
+    writeJson(join(fx.root, '.design-map/decisions.json'), { version: 1, ...changed('core/a2') });
+    fx.commit('rename');
+    assert.equal(read().cards.total, 2);
+    assert.equal(JSON.parse(readFileSync(fx.ledger, 'utf8')).base, fx.base);
+  });
+});
+
 describe('goal check', () => {
   const start = () => {
     const fx = fixture([card('core/a'), card('core/b'), card('core/c')]);
@@ -418,18 +784,21 @@ describe('goal check', () => {
     git(fx.root, 'checkout', '-q', '-b', 'side');
     const side = fx.commit('side work');
     git(fx.root, 'checkout', '-q', 'main');
-    const finish = (sha) => fx.setMap([
-      card('core/a', verified(sha)), card('core/b', { milestone: 'm2' }), card('core/c'),
-    ]);
+    const finish = (sha) => {
+      fx.setMap([card('core/a', verified(sha)), card('core/b', { milestone: 'm2' }), card('core/c')]);
+      assert.match(issuesOf(final), /^final: \.design-map\/ has uncommitted changes/m);
+      fx.commit('finish');
+    };
     const prove = (proof) => fx.save({ ...ledger, gates: [{ ...ledger.gates[0], proof }] });
 
     prove('CI run 42 passed');
     finish(side);
     assert.equal(issuesOf(check), '', 'an off-branch commit is real, so the plain check passes');
-    assert.match(issuesOf(final), /is not in the history of (?:refs\/heads\/main|HEAD)/);
-    // Even if checked out on the unmerged side branch, --final checks ancestry against main, not feature HEAD
-    git(fx.root, 'checkout', '-q', 'side');
     assert.match(issuesOf(final), /is not in the history of refs\/heads\/main/);
+    // A branch whose own map claims completion must not approve itself, whatever its proof.
+    git(fx.root, 'checkout', '-q', 'side');
+    finish(fx.base);
+    assert.match(issuesOf(final), /^final: HEAD \(\w+\) is not refs\/heads\/main/);
     git(fx.root, 'checkout', '-q', 'main');
     finish(fx.base);
     assert.deepEqual(final().warnings, []);
@@ -439,6 +808,14 @@ describe('goal check', () => {
     assert.match(issuesOf(final), /proof deadbeef\w* of gate "G1" is not a commit/);
     prove(fx.base.slice(0, 12));
     assert.equal(issuesOf(final), '');
+    git(fx.root, 'branch', '-q', '-m', 'main', 'trunk');
+    assert.match(issuesOf(final), /^final: no default branch found/);
+    git(fx.root, 'branch', '-q', '-m', 'trunk', 'main');
+    // A leftover master must not approve itself while main exists.
+    git(fx.root, 'checkout', '-q', '-b', 'master', 'HEAD~1');
+    assert.match(issuesOf(final), /^final: HEAD \(\w+\) is not refs\/heads\/main/m);
+    git(fx.root, 'checkout', '-q', 'main');
+    git(fx.root, 'branch', '-q', '-D', 'master');
     prove('  ');
     assert.match(issuesOf(final), /gate "G1" has no proof/);
 
@@ -487,6 +864,32 @@ describe('goal check', () => {
     assert.match(text, /all its issues are closed/);
     const down = checkGoal(fx.root, { ...options, runGh: () => { throw new Error('offline'); } });
     assert.match(down.warnings.join('\n'), /gh pr list failed: offline/);
+  });
+
+  it('says so when --final had nothing to verify', () => {
+    const fx = fixture([card('core/a', { milestone: 'm2' })]);
+    fx.save(ledgerOf([]));
+    const empty = 'empty ledger: no cards or gates to verify';
+    assert.deepEqual(checkGoal(fx.root, { ledger: fx.ledger, final: true }).warnings, [empty]);
+    assert.deepEqual(checkGoal(fx.root, { ledger: fx.ledger }).warnings, []);
+  });
+
+  it('suggests delete_branch_on_merge only when GitHub reports it off', () => {
+    const fx = fixture([card('core/a')]);
+    fx.save(ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]));
+    const warningsFor = (repo) => checkGoal(fx.root, {
+      ledger: fx.ledger, gh: true,
+      runGh: (args) => {
+        if (args[0] !== 'repo') return '[]';
+        assert.deepEqual(args, ['repo', 'view', 'org/demo', '--json', 'deleteBranchOnMerge']);
+        return repo();
+      },
+    }).warnings;
+    const off = warningsFor(() => '{"deleteBranchOnMerge":false}');
+    assert.equal(off.length, 1);
+    assert.match(off[0], /^org\/demo keeps merged PR branches\. .*delete_branch_on_merge/);
+    for (const text of ['{"deleteBranchOnMerge":true}', '{}', 'null']) assert.deepEqual(warningsFor(() => text), [], text);
+    assert.deepEqual(warningsFor(() => { throw new Error('offline'); }), []);
   });
 
   it('compares write scopes by path segment and glob prefix', () => {
@@ -683,6 +1086,7 @@ describe('goal CLI', () => {
       assert.deepEqual([mode(path), mode(dirname(path))], [0o600, 0o700]);
       chmodSync(path, 0o644);
       assert.equal(goal('init', '--milestone', 'm1', '--force').status, 0);
+      assert.equal(mode(join(dirname(path), 'archive')), 0o700);
       assert.equal(mode(path), 0o600, 'reseeding tightens a ledger from an older release');
     }
     assert.equal(goal('check').status, 1);
@@ -704,6 +1108,7 @@ describe('goal CLI', () => {
   it('exits non-zero on typos that would weaken a gate', () => {
     for (const args of [
       ['check', '--fnal'], ['check', '--final=false'], ['check', 'final'], ['next', '--final'], ['brief'], ['nope'], [],
+      ['archive', 'extra'], ['archive', '--force'], ['archive', '--label='], ['archive', '--label'], ['check', '--allow-stale-head'],
     ]) assert.equal(run(['goal', ...args]).status, 1, args.join(' '));
     const res = run(['goal', 'init', '--milestone', 'm1', '--dir', tempDir()]);
     assert.equal(res.status, 1);
