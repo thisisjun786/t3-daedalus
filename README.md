@@ -42,12 +42,16 @@ daedalus init
 daedalus check
 
 # 4. Run a Design-Map-gated milestone Goal Ledger (ledger always stored OUTSIDE git)
+git pull --ff-only                       # never lock or check a stale HEAD
 daedalus goal init --milestone first-release
 # Edit the generated ledger file outside git to classify each card (do | move | external) and define tracks
 daedalus goal check --gh
 daedalus goal next --gh
 daedalus goal brief <track-id>
 daedalus goal check --final --gh
+# Next cycle, or after renaming cards: archive the old ledger, then lock a new one
+daedalus goal archive
+daedalus goal init --milestone <next-id> # --force also saves an archive backup before replacing
 
 # 5. Audit drift at a checkpoint (read-only, state stored OUTSIDE git)
 daedalus goal audit open --max 10
@@ -55,6 +59,8 @@ daedalus goal audit next --json          # seats and briefs for the next wave
 daedalus goal audit record receipt.json  # one file per pass, adjudication, refill or settlement
 daedalus goal audit packet
 ```
+
+`daedalus goal check --gh` also surfaces the repository's `delete_branch_on_merge` setting. When it is off, merged PR branches pile up unless each PR session deletes its own.
 
 ## The 4 Doors (`skills/doors/`)
 
@@ -128,6 +134,7 @@ daedalus issue    open <id> [--dir <path>] [--dry-run] [--doc <path>] [--title <
 daedalus build    [--dir <path>] [--out <dir>] [--write-doc] [--doc <path>]
 daedalus goal     init --milestone <id> [--dir <path>] [--ledger <path>] [--force]
 daedalus goal     check [--dir <path>] [--ledger <path>] [--final] [--gh]
+daedalus goal     archive [--dir <path>] [--ledger <path>]
 daedalus goal     next [--dir <path>] [--ledger <path>] [--gh] [--json]
 daedalus goal     brief <track-id> [--dir <path>] [--ledger <path>] [--blocklist <path>]
 daedalus goal     audit open [--dir <path>] [--ledger <path>] [--out <path>] [--loop <id>] [--max <N>] [--no-gh]
