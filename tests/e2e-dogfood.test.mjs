@@ -288,15 +288,19 @@ describe('shipped entry points', { concurrency: true }, () => {
     write(at('tdd'), 'my own tdd');
     rmSync(join(shared, 'why'), { recursive: true });
     symlinkSync(join(shared, 'review'), join(shared, 'why'));
+    // A user's own directory that only links to the same manifest.
+    rmSync(join(shared, 'teach'), { recursive: true });
+    write(at('teach', 'notes.md'), 'my notes');
+    symlinkSync(join(REPO, 'skills/primitives/teach/SKILL.md'), at('teach'));
     const installed = tree(home);
     const plan = await install('--uninstall', '--dry-run');
     assert.deepEqual(tree(home), installed, 'a dry run changes nothing');
     has(plan, `[dry-run] rm -rf ${join(shared, 'fw')}`);
     const removed = await install('--uninstall');
     for (const out of [plan, removed]) {
-      for (const name of ['tdd', 'why']) has(out, `Skipped unmanaged ${join(shared, name)} (not installed by Daedalus)`);
+      for (const name of ['tdd', 'teach', 'why']) has(out, `Skipped unmanaged ${join(shared, name)} (not installed by Daedalus)`);
     }
-    assert.deepEqual(readdirSync(shared).sort(), [...kept, 'tdd', 'why'].sort());
+    assert.deepEqual(readdirSync(shared).sort(), [...kept, 'tdd', 'teach', 'why'].sort());
     assert.equal(readFileSync(at('tdd'), 'utf8'), 'my own tdd');
     assert.deepEqual(readdirSync(join(home, '.codex/skills')), []);
     assert.deepEqual(SKILLS.filter(({ dir }) => existsSync(join(dir, MARKER))), [], 'the source tree is never stamped');

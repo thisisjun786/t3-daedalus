@@ -39,7 +39,7 @@ is_managed() {
 # Releases before the marker left unstamped copies. They count as ours while SKILL.md still matches the source.
 is_unstamped_copy() {
   local dest="$1" src="$2"
-  [[ -d "$dest" && ! -L "$dest" && ! -e "$dest/$MARKER" ]] && cmp -s "$dest/SKILL.md" "$src/SKILL.md"
+  [[ -d "$dest" && ! -L "$dest" && ! -e "$dest/$MARKER" && ! -L "$dest/SKILL.md" ]] && cmp -s "$dest/SKILL.md" "$src/SKILL.md"
 }
 
 DRY_RUN=false
