@@ -589,7 +589,7 @@ describe('goal brief', () => {
         const { door: first, profile, body } = routed({ door, playbook });
         assert.equal(first, `Door / Playbook: invoke ${door} (read-only).`);
         assert.equal(profile, 'Dispatch profile: read-only blind');
-        assert.match(body, /zero leading guesses[^]*Cite observed code and output[^]*zero repository edits/);
+        assert.match(body, /symptoms and evidence, with zero leading guesses[^]*Cite observed code and output[^]*zero repository edits/);
       }
     }
   });
@@ -599,7 +599,7 @@ describe('goal brief', () => {
       const { door, profile, body } = routed({ playbook });
       assert.equal(door, `Door / Playbook: invoke fg, cook, and devkit ${reading(playbook)}`);
       assert.equal(profile, 'Dispatch profile: execution-floor + cook');
-      assert.match(body, /no band-aids[^]*Bones first[^]*cliché defaults[^]*Empirical proof is mandatory[^]*screenshots/);
+      assert.match(body, /no hedging, no band-aids that hide root causes[^]*Bones first: ship runnable working slices and cut overcooking[^]*discard the obvious cliché defaults first[^]*Empirical proof is mandatory[^]*capture screenshots and inspect them visually/);
     }
   });
 
@@ -608,7 +608,7 @@ describe('goal brief', () => {
       const { door, profile, body } = routed({ playbook });
       assert.equal(door, `Door / Playbook: invoke fg, devkit, and benchmark-checklist ${reading(playbook)}`);
       assert.equal(profile, 'Dispatch profile: execution-floor + perf');
-      assert.match(body, /caches that hide root causes[^]*real limiter[^]*why not 2x\?[^]*before\/after empirical proof/);
+      assert.match(body, /no band-aids or caches that hide root causes[^]*real limiter[^]*physical ceiling math \("why not 2x\?"\)[^]*Vetted before\/after empirical proof/);
     }
   });
 
@@ -617,7 +617,7 @@ describe('goal brief', () => {
       const { door, profile, body } = routed({ playbook });
       assert.equal(door, `Door / Playbook: invoke fg and devkit ${reading(playbook)}`);
       assert.equal(profile, 'Dispatch profile: execution-floor');
-      assert.match(body, /root causes directly[^]*swallowed errors[^]*no unrelated refactors[^]*Empirical proof is mandatory/);
+      assert.match(body, /no hedging[^]*root causes directly: no band-aids, retries, or swallowed errors[^]*Stay inside the write scope: no unrelated refactors[^]*Empirical proof is mandatory/);
       assert.doesNotMatch(`${door}\n${body}`, /harden|cook|benchmark-checklist/);
     }
   });
@@ -628,7 +628,7 @@ describe('goal brief', () => {
         const { door, profile, body } = routed({ ...hardening, playbook });
         assert.equal(door, 'Door / Playbook: invoke fg, harden, devkit, and benchmark-checklist (no net-new features mixed in).');
         assert.equal(profile, 'Dispatch profile: execution-floor + harden');
-        assert.match(body, /no band-aids[^]*ceiling arithmetic[^]*net-negative LOC[^]*property tests[^]*implicit invariants[^]*Empirical proof/);
+        assert.match(body, /no hedging, no band-aids[^]*physical and algorithmic ceiling arithmetic[^]*delete production code for a net-negative LOC[^]*past fixes into property tests[^]*implicit invariants[^]*Empirical proof is mandatory/);
       }
     }
   });
