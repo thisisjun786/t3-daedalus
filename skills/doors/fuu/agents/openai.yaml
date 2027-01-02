@@ -1,0 +1,6 @@
+interface:
+  display_name: "fuu"
+  short_description: "Manual-only ultra spec and design stress-test, read-only"
+  default_prompt: "Use $fuu to stress-test this spec with evidence and probes before any code is written."
+policy:
+  allow_implicit_invocation: false
