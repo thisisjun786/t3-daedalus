@@ -122,4 +122,4 @@ severity:            high, every request pays double
 
 ## Under a Read-Only Door
 
-Under `fc`, `fw`, `fu`, or an audit, run the same loop against disposable state or copies outside the repository. Report the findings and the proposed Layer 1 scenarios as text. Do not edit repository files, and confirm that `git status` is unchanged.
+Under `fc`, `fw`, `fu`, or an audit, interrogate only when the caller asks for it or for an open-ended product audit. For a narrower request, report Layer 2 as not run. When it is in scope, run the same loop against disposable state or copies outside the repository. Report the findings and the proposed Layer 1 scenarios as text. Do not edit repository files, and confirm that `git status` is unchanged.

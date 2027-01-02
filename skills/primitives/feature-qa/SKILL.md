@@ -20,7 +20,7 @@ The `daedalus qa` CLI owns selection, classification, and receipts for Layer 1. 
 ## Workflow
 
 1. **Confirm the door, then the switch.**
-   - Under a read-only caller (`fc`, `fw`, `fu`, or an audit), never edit the repository, run `daedalus qa init`, or publish. Run only the scope the caller asked for, report coverage gaps, due scenarios, and verdicts, then stop. When an audit needs full-suite receipts, run `daedalus qa run --scope full --sign <signer>` at the pinned commit, which stores them outside git.
+   - Under a read-only caller (`fc`, `fw`, `fu`, or an audit), never edit the repository, run `daedalus qa init`, or publish. Run only the scope the caller asked for, report coverage gaps, due scenarios, and verdicts, then stop. When an audit needs full-suite receipts, run `daedalus qa run --scope full --sign <signer>` at the pinned commit, which stores them outside git. The caller's scope also decides Interrogate: run it when the caller asks for interrogation or for an open-ended product audit. When the caller names a narrower run, such as the full offline suite or due scenarios, do not add it, and report Layer 2 as not run.
    - QA is enabled only when `.design-map/qa/config.json` exists. When it is missing, say so and stop, unless the user asked an execute door to adopt QA, in which case run `daedalus qa init`.
 2. **Pick the mode.** Use Map to create or maintain the map, Author when a PR touches a user-facing card, Run for a PR, checkpoint, or release, Interrogate to hunt for what the scenarios miss, and Triage for every verdict that is not `PASS`.
 3. **Map.**
@@ -32,7 +32,7 @@ The `daedalus qa` CLI owns selection, classification, and receipts for Layer 1. 
    - Checkpoint: `daedalus qa run --scope full --sign <signer>` for every offline scenario. The drift audit reads these local receipts.
    - Milestone or release exit, before `daedalus goal check --final`: `daedalus qa run --scope release --sign <signer>`, which adds the capped `core` journeys in the `live` and `manual` tiers. Get the real-model budget approved first, then pass `--authorize-live`. Without it the run refuses to start.
    - When lanes live on different hosts, run each with `--lane <lane>` on its own host. With no authorized signer on a host, report those receipts as missing instead of claiming the scope passed.
-6. **Interrogate** at checkpoints, after major multi-module wiring, before releases, or whenever scripted passes look suspiciously clean while real use feels slow or wrong.
+6. **Interrogate** at checkpoints, after major multi-module wiring, before releases, or whenever scripted passes look suspiciously clean while real use feels slow or wrong. Under a read-only caller, step 1 decides whether it runs.
    - Give the shipped product a real task from a clean, disposable state. Get any real-model budget approved first.
    - Check all five axes: outcome validity, persisted state, resource and latency sanity, clean-start defaults, and UI and status truth.
    - Follow each oddity with "why?" probes until the root cause is proven, then log the finding with its severity.
