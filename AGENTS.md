@@ -50,7 +50,7 @@ Rules enforced by `npm run check` and `npm test`:
 6. Calls across `## Workflow` form an acyclic graph and never target a user-invoked skill or an unshipped skill.
 7. Skills may depend on externally installed skills declared in frontmatter as `metadata: "requires=<kebab-name>"` (for example `fre` requires REA's `reverse-engineer-anything`).
 8. The Ultra doors (`fwu`, `fuu`, `fgu`, `fcu`) stay user-invoked only and mean a stricter process on top of the `sw` fan-out, not higher model effort. No other skill may mention them. The Fable Ultracode lane appears only in `fcu`, for read-only verification.
-9. Read-only `sw` work (`fwsw`, `fusw`, `fcsw`) fans out as async `delegate_task` subagents inside the current session. Dedicated top-level sessions are for 2+ independent PRs, or for an explicit user request. Keep the doors, `swarm`, `rules/AGENTS.md`, and `README.md` in agreement on this.
+9. Read-only `sw` work (`fwsw`, `fusw`, `fcsw`) fans out as async `delegate_task` subagents inside the current session. Dedicated top-level sessions are for 2+ independent PRs, PRs launched by an appointed control tower, or an explicit user request. Keep the doors, `swarm`, `rules/AGENTS.md`, and `README.md` in agreement on this.
 10. Public-repo hygiene: never commit private hostnames, local paths, `t3-thread://` links, or private goal ledgers inside git repositories.
 
 ## Attribution

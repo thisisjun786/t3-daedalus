@@ -224,6 +224,7 @@ describe('shipped entry points', { concurrency: true }, () => {
       const version = await exec(join(env.DAEDALUS_BIN_DIR, command), ['--version'], { cwd: home, env });
       assert.deepEqual([version.status, version.stdout.trim()], [0, VERSION], `${command}: ${version.stderr}`);
       const help = await exec(join(env.DAEDALUS_BIN_DIR, command), ['--help'], { cwd: home, env });
+      assert.equal(help.status, 0, help.stderr);
       assert.ok(help.stdout.startsWith(`${command} v${VERSION}`), 'help names the command the user typed');
     }
 
@@ -236,6 +237,7 @@ describe('shipped entry points', { concurrency: true }, () => {
   it('scaffolds, checks and builds a repository, and creates a private signing key outside git', async () => {
     const fx = await adoptedRepo({ scenarios: [...SCENARIOS, GAP], signedLanes: ['signed-lane'] });
     const shim = await exec(process.execPath, [SHIM, 'check', '--dir', fx.root], { cwd: fx.home, env: envFor(fx.home) });
+    assert.equal(shim.status, 0, shim.stderr);
     assert.match(shim.stdout, /^\[Shop\] OK .* qa features 1 · qa scenarios 4/);
 
     const out = join(fx.home, 'site');
@@ -395,7 +397,8 @@ describe('shipped entry points', { concurrency: true }, () => {
     });
     assert.match(await fx.expect(0, 'goal', 'check'), /goal OK · milestone first-release · cards 2/);
     const next = await fx.json(0, 'goal', 'next');
-    assert.ok(!next.ready.some((t) => t.id === 'HARD'), 'HARD waits for FEAT');
+    assert.deepEqual(next.ready.map((t) => [t.id, t.door]), [['READ', 'fc'], ['FEAT', 'fg'], ['PERF', 'fg'], ['BUG', 'fg']]);
+    assert.deepEqual(next.blocked, [{ id: 'HARD', reasons: ['waiting on FEAT'] }]);
 
     const shapes = {
       READ: ['read-only blind', ['fc']],
@@ -564,16 +567,19 @@ describe('skill and doc contracts', () => {
       ]);
       assert.match(text, new RegExp(`\`${door}sw\` turns that into an aggressive read-only .*swarm across local and linked remote hosts, all inside the current session`));
     }
-    assert.match(read('skills/doors/fg/SKILL.md'), /When `fgsw` targets a single PR.*in-session execute mode.*2\+ independent PRs.*PR-session execute mode/);
+    assert.match(read('skills/doors/fg/SKILL.md'), /When `fgsw` targets a single PR this session owns.*in-session execute mode.*2\+ independent PRs.*PR-session execute mode/);
 
     // Any sentence about opening sessions for read-only work must forbid it or make it the user's explicit request.
     const doors = ['fw', 'fu', 'fg', 'fc'].map((d) => `skills/doors/${d}/SKILL.md`);
     const offending = [...DIAL, ...doors].flatMap((file) => read(file).split(/\n|(?<=[.;])\s+/)
       .filter((s) => /\bopen(?:s|ing)?\b.*\bsessions?\b|\bsessions?\b.*\bopens?\b/i.test(s) && /read-only|\bf[wuc]sw\b/i.test(s))
       .filter((s) => !/independent PRs?\b/.test(s) || /read-only sessions/.test(s))
-      .filter((s) => !/\bnever\b|\binstead of\b|\bexplicitly asks\b|\byou ask\b|explicit user request/i.test(s))
+      // Size or domain count may appear only to be ruled out. As a second reason to open sessions, it brings the old conflict back.
+      .filter((s) => !/\bnever\b|\binstead of\b|\bexplicitly asks\b|\byou ask\b|explicit user request/i.test(s)
+        || /\blarge\b|\bdomains\b|\bor (?:when|if|for|invokes|runs)\b/i.test(s.replace(/, never because .*|, however large,/, '')))
       .map((s) => `${file}: ${s}`));
     assert.deepEqual(offending, []);
+    assert.match(read('skills/primitives/goal-ledger/SKILL.md'), /each read-only `fw`, `fu`, or `fc` track runs as an async `delegate_task` worker inside the current session/);
     for (const file of DIAL) assert.match(read(file), /in-session fan-out|inside the (?:current )?session/i, file);
     for (const file of DIAL.slice(0, 3)) assert.match(read(file), /user explicitly asks for (?:separate )?interactive sidebar threads/, file);
   });
