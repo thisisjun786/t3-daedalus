@@ -63,6 +63,6 @@ Read [references/routing.md](./references/routing.md) for 2-axis stakes-based mo
 Before reporting, confirm:
 
 1. Every local and remote slice either landed with real proof or is explicitly marked `ISSUES` / `BLOCKED`.
-2. In `read-only` mode, no files were modified on any host, except inside a disposable scratch directory that is outside the repository and was named by exact path in the brief.
+2. In `read-only` mode, no files were modified on any host, except inside a disposable scratch directory that is outside the repository and was named by exact path in that worker's own brief.
 3. Every dispatched brief not compiled by another tool had all five parts, the mix matching its task shape, and no user-layer chatter or unverified hunches.
 4. In `execute` mode, the combined result was verified as a whole rather than trusting isolated worker summaries.
