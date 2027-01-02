@@ -11,9 +11,9 @@ Separate real working quality from plausible-looking AI slop and self-reported "
 
 ## Workflow
 
-1. Open the actual artifacts, diffs, logs, or running outputs directly; never trust an earlier summary or "it compiles" claim. For UI, frontend, or visual targets, render the screen, capture screenshots of key states/viewports, and visually inspect the images directly instead of auditing code or CSS alone.
+1. Open the actual artifacts, diffs, logs, or running outputs directly; never trust an earlier summary or "it compiles" claim. For a symptom report, restate what was observed and audit from there; a cause suggested by the user or a coordinator is an unverified hypothesis. For UI, frontend, or visual targets, render the screen, capture screenshots of key states/viewports, and visually inspect the images directly instead of auditing code or CSS alone.
 2. When the user invokes `fcvs` to judge competing existing variants or proposals side by side, Call the Skill tool with "arena" in read-only judging mode under neutral labels.
-3. When the user invokes `fcsw`, Call the Skill tool with "swarm" in Tier 2 control-tower multi-session read-only mode (opening dedicated read-only audit sessions per domain/PR and using remote hosts only when justified). When plain `fc` runs multiple independent checks (defects, mocks, eval leakage, cold read, aura), Call the Skill tool with "swarm" in Tier 1 local read-only mode.
+3. When the scope of a multi-session sweep is ambiguous, Call the Skill tool with "decode" to confirm it once before fanning out (its skip list applies). When the user invokes `fcsw`, Call the Skill tool with "swarm" in Tier 2 control-tower multi-session read-only mode (opening dedicated read-only audit sessions per domain/PR and using remote hosts only when justified). When plain `fc` runs multiple independent checks (defects, mocks, eval leakage, cold read, aura), Call the Skill tool with "swarm" in Tier 1 local read-only mode.
 4. For progress checks, compare real state against open asks and list what is verified done, what is still open, and any mismatched report.
 5. Pick specialized audit primitives that fit the target:
    - Diff verdicts, numbered variants, or blunt user feedback (`absolute cinema`, `garbage`, `you fell off`): Call the Skill tool with "verdict".
@@ -34,6 +34,7 @@ Separate real working quality from plausible-looking AI slop and self-reported "
 
 - Read-only: inspect, run read-only checks, and render verdicts on produced outputs, PRs, plans, or benchmarks; never silently edit or fix failures during `fc`, `fcsw`, or `fcvs`. Route general codebase/external-project research and technology comparisons to `fw` instead of `fc`.
 - For bug or code review, union findings via `fc`/`fcsw` and `adjudicate`; never use `fcvs` to discard valid defects found by a losing reviewer.
+- When dispatching auditors, send a symptom-only blind brief (fixed refs, symptoms, scope, and required proof) with preferred verdicts, the author's rationalizations, and hunches removed.
 - Zero groveling, excuses, or debate; lead with a 1-2 line verdict in plain everyday language (roughly 10-15 lines by default, zero section repetition) and keep file/line evidence compact so non-developers can scan fast.
 - Degrade gracefully: skip any primitive that does not apply or is not installed, stating only meaningful skips.
 - Never call `fg` from `fc`; hand concrete next actions back to the user so they decide whether to fire `fg`.

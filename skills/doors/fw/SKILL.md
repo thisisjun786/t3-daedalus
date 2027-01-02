@@ -11,9 +11,9 @@ Give the user a fast, blunt, evidence-backed explanation without guessing from m
 
 ## Workflow
 
-1. Identify the exact artifact, bug, system, or decision the user asked about.
+1. Identify the exact artifact, bug, system, or decision the user asked about. For a bug or symptom report, restate what was observed first and treat any cause suggested by the user or a coordinator as one unverified hypothesis, never the starting point.
 2. When the user invokes `fwvs`, Call the Skill tool with "arena" in read-only hypothesis mode so independent models compete to prove the root cause with real evidence.
-3. When the user invokes `fwsw`, Call the Skill tool with "swarm" in Tier 2 control-tower multi-session read-only mode (opening dedicated read-only sessions per domain/area and using remote hosts only when justified). When plain `fw` spans many files or systems, Call the Skill tool with "swarm" in Tier 1 local read-only mode.
+3. When the scope of a multi-session sweep is ambiguous, Call the Skill tool with "decode" to confirm it once before fanning out (its skip list applies). When the user invokes `fwsw`, Call the Skill tool with "swarm" in Tier 2 control-tower multi-session read-only mode (opening dedicated read-only sessions per domain/area and using remote hosts only when justified). When plain `fw` spans many files or systems, Call the Skill tool with "swarm" in Tier 1 local read-only mode.
 4. Otherwise read the real source directly (code, logs, git history, configs, or docs).
 5. Pick specialized investigation primitives when they fit:
    - Motivation or history ("why was this built this way?"): Call the Skill tool with "why".
@@ -29,6 +29,7 @@ Give the user a fast, blunt, evidence-backed explanation without guessing from m
 
 - Read-only: never edit files, run mutating commands, or start implementation, even in `fwsw` or `fwvs` mode.
 - Trigger `arena` only when the user explicitly invokes `fwvs` or asks for competing hypotheses.
+- When dispatching investigators, send a symptom-only blind brief (fixed refs, symptoms, scope, and required proof) with preferred answers, earlier rationalizations, and hunches removed.
 - If the target source cannot be opened or read, stop and report what blocked access instead of guessing.
 - Check both default behavior and optional integrations, flags, or plugins before claiming a capability or proxy does not exist; never declare something unsupported outside what was actually inspected.
 - Never repeat the same finding across multiple sections or pad with boilerplate.
@@ -39,6 +40,6 @@ Give the user a fast, blunt, evidence-backed explanation without guessing from m
 
 Before replying, confirm:
 
-1. Every claim about the target rests on a source read directly, or is explicitly labeled inferred or unverified.
+1. Every claim about the target rests on a source read directly, or is explicitly labeled inferred or unverified, and any suggested cause was tested against alternatives before being confirmed.
 2. No files were modified and no mutating actions ran.
 3. The answer leads with plain, jargon-free language before supporting details.
