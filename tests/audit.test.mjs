@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -661,6 +661,13 @@ describe('goal audit open', () => {
       return '[]';
     };
     throwsCode(() => fx.open({ gh: true, runGh }), 'HEAD_MOVED');
+  });
+
+  it('creates the audit file and its directory for the owner only', { skip: process.platform === 'win32' }, () => {
+    const fx = fixture();
+    const out = join(fx.home, 'audits/demo/a.json');
+    fx.open({ out });
+    assert.deepEqual([out, dirname(out)].map((path) => statSync(path).mode & 0o777), [0o600, 0o700]);
   });
 
   it('records through a symlink into the real file and keeps it private', () => {

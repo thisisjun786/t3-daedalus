@@ -1,10 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -678,6 +678,13 @@ describe('goal CLI', () => {
     assert.equal(goal('init', '--milestone', 'm1').status, 0);
     const path = join(env.HOME, '.local/share/t3-workflow/goals/demo.json');
     const ledger = JSON.parse(readFileSync(path, 'utf8'));
+    if (process.platform !== 'win32') {
+      const mode = (target) => statSync(target).mode & 0o777;
+      assert.deepEqual([mode(path), mode(dirname(path))], [0o600, 0o700]);
+      chmodSync(path, 0o644);
+      assert.equal(goal('init', '--milestone', 'm1', '--force').status, 0);
+      assert.equal(mode(path), 0o600, 'reseeding tightens a ledger from an older release');
+    }
     assert.equal(goal('check').status, 1);
     writeJson(path, { ...ledger, cards: [{ id: 'core/a', do: ['T1'] }], tracks: [track('T1')] });
     assert.match(goal('check').stdout, /goal OK · milestone m1 · cards 1 \(done 0\/1/);

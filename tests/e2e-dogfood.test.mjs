@@ -2,7 +2,8 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -183,6 +184,7 @@ const reasonOf = (run, id) => run.results.find((r) => r.id === id).reason;
 // Installed skills
 // ---------------------------------------------------------------------------
 
+const MARKER = '.daedalus-managed';
 const SKILLS = ['doors', 'primitives'].flatMap((group) =>
   readdirSync(join(REPO, 'skills', group), { withFileTypes: true }).filter((e) => e.isDirectory())
     .map((e) => ({ group, name: e.name, dir: join(REPO, 'skills', group, e.name) })));
@@ -201,7 +203,6 @@ describe('shipped entry points', { concurrency: true }, () => {
     const shared = join(home, '.agents/skills');
     const custom = '---\nname: my-custom-skill\n---\n\nMine: caf\u00e9 \u2603, trailing spaces  \n\n';
     write(join(shared, 'my-custom-skill/SKILL.md'), custom);
-    write(join(shared, 'cook-mode/SKILL.md'), 'legacy');
     write(join(shared, 'fw/references/removed-upstream.md'), 'stale');
 
     const install = (...args) => exec('bash', [join(REPO, 'install.sh'), ...args], { cwd: home, env });
@@ -215,7 +216,11 @@ describe('shipped entry points', { concurrency: true }, () => {
       const found = readdirSync(dir).filter((name) => name !== 'my-custom-skill').sort();
       assert.deepEqual(found, Object.keys(source).sort(), runtime);
       assert.equal(found.length, SKILL_COUNT, runtime);
-      for (const name of found) assert.deepEqual(tree(join(dir, name)), source[name], `${runtime}/${name}`);
+      for (const name of found) {
+        const { [`/${MARKER}`]: marker, ...files } = tree(join(dir, name));
+        assert.ok(marker, `${runtime}/${name} is stamped`);
+        assert.deepEqual(files, source[name], `${runtime}/${name}`);
+      }
     }
     assert.equal(readFileSync(join(shared, 'my-custom-skill/SKILL.md'), 'utf8'), custom);
 
@@ -232,6 +237,95 @@ describe('shipped entry points', { concurrency: true }, () => {
     assert.deepEqual(readdirSync(shared), ['my-custom-skill']);
     assert.deepEqual(readdirSync(env.DAEDALUS_BIN_DIR), []);
     assert.equal((await install('--bogus')).status, 1);
+  });
+
+  it('install.sh deletes only directories it can prove it installed, and --dry-run reports the same decisions', async () => {
+    const home = temp('provenance');
+    const env = envFor(home);
+    const shared = join(home, '.agents/skills');
+    const at = (name, file = 'SKILL.md') => join(shared, name, file);
+    const install = async (...args) => {
+      const res = await exec('bash', [join(REPO, 'install.sh'), ...args], { cwd: home, env });
+      assert.equal(res.status, 0, res.stderr);
+      return res.stdout;
+    };
+    const has = (out, line) => assert.ok(out.split('\n').includes(line), `missing "${line}"`);
+
+    const mine = ['review', 'spec', 'translator'];
+    for (const name of mine) write(at(name), `my own ${name}`);
+    write(at('cook-mode'), 'managed legacy');
+    write(at('cook-mode', MARKER), 'cook-mode\n');
+    // A user who copied a managed skill and renamed it owns the copy, although the marker came along.
+    write(at('good-cop-bad-cop'), 'my fork of fc');
+    write(at('good-cop-bad-cop', MARKER), 'fc\n');
+    // The installer never creates links, so a link is the user's even when it leads to a managed directory.
+    symlinkSync(join(shared, 'cook-mode'), join(shared, 't3-neon-swarm'));
+    // Releases before the marker left unstamped copies, which a normal install upgrades in place.
+    write(at('fw'), 'older release');
+    write(at('fw', 'references/removed-upstream.md'), 'stale');
+
+    const before = tree(home);
+    const kept = [...mine, 'good-cop-bad-cop', 't3-neon-swarm'];
+    const planned = await install('--dry-run');
+    assert.deepEqual(tree(home), before, 'a dry run changes nothing');
+    has(planned, `[dry-run] rm -rf ${join(shared, 'cook-mode')}`);
+    const done = await install();
+    has(done, `Cleaned legacy ${join(shared, 'cook-mode')}`);
+    for (const out of [planned, done]) {
+      for (const name of kept) has(out, `Skipped unmanaged legacy name ${join(shared, name)} (not installed by Daedalus)`);
+    }
+    for (const name of mine) assert.equal(readFileSync(at(name), 'utf8'), `my own ${name}`);
+    assert.equal(readFileSync(at('good-cop-bad-cop'), 'utf8'), 'my fork of fc');
+    assert.ok(lstatSync(join(shared, 't3-neon-swarm')).isSymbolicLink());
+    assert.ok(!existsSync(join(shared, 'cook-mode')));
+    assert.ok(existsSync(at('fw', MARKER)));
+    assert.ok(!existsSync(at('fw', 'references/removed-upstream.md')));
+    assert.deepEqual(readFileSync(at('fw')), readFileSync(join(REPO, 'skills/doors/fw/SKILL.md')));
+
+    // Uninstall: an unstamped copy of this release goes, and a user's own skill under a shipped name stays.
+    rmSync(at('fw', MARKER));
+    rmSync(join(shared, 'tdd'), { recursive: true });
+    write(at('tdd'), 'my own tdd');
+    rmSync(join(shared, 'why'), { recursive: true });
+    symlinkSync(join(shared, 'review'), join(shared, 'why'));
+    const installed = tree(home);
+    const plan = await install('--uninstall', '--dry-run');
+    assert.deepEqual(tree(home), installed, 'a dry run changes nothing');
+    has(plan, `[dry-run] rm -rf ${join(shared, 'fw')}`);
+    const removed = await install('--uninstall');
+    for (const out of [plan, removed]) {
+      for (const name of ['tdd', 'why']) has(out, `Skipped unmanaged ${join(shared, name)} (not installed by Daedalus)`);
+    }
+    assert.deepEqual(readdirSync(shared).sort(), [...kept, 'tdd', 'why'].sort());
+    assert.equal(readFileSync(at('tdd'), 'utf8'), 'my own tdd');
+    assert.deepEqual(readdirSync(join(home, '.codex/skills')), []);
+    assert.deepEqual(SKILLS.filter(({ dir }) => existsSync(join(dir, MARKER))), [], 'the source tree is never stamped');
+  });
+
+  it('refuses a value on any switch instead of turning it on, and leaves the user files alone', async () => {
+    const root = temp('switches');
+    const env = envFor(temp('home'));
+    const cli = (...args) => exec(process.execPath, [BIN, ...args], { cwd: root, env });
+    assert.equal((await cli('init', '--name', 'Shop', '--workspace', 'none')).status, 0);
+    write(join(root, '.design-map/POLICY.md'), 'my own policy');
+    const before = tree(root);
+    const cases = [
+      ['force', 'init', '--force=false'], ['force', 'init', '--force=true'], ['force', 'init', '--force='],
+      ['force', 'init', '--force', 'false'], ['check-doc', 'check', '--check-doc=false'],
+      ['list', 'brief', '--list=false'], ['agent', 'brief', 'core/bootstrap-guard', '--agent=false'],
+      ['issue', 'brief', 'core/bootstrap-guard', '--issue=false'],
+      ['dry-run', 'issue', 'open', 'core/bootstrap-guard', '--dry-run=false'], ['write-doc', 'build', '--write-doc=false'],
+      ['final', 'goal', 'check', '--final=false'], ['gh', 'goal', 'next', '--gh=false'], ['json', 'goal', 'next', '--json=false'],
+      ['no-gh', 'goal', 'audit', 'open', '--no-gh=false'], ['public', 'goal', 'audit', 'packet', '--public=false'],
+      ['help', 'init', '--help=false'], ['version', '--version=false'],
+    ];
+    await Promise.all(cases.map(async ([name, ...args]) => {
+      const res = await cli(...args);
+      assert.deepEqual([res.status, res.stderr.trim()], [1, `Option --${name} takes no value`], args.join(' '));
+    }));
+    assert.equal((await cli('qa', 'init', '--with-ci', '--force=false')).status, 1);
+    assert.deepEqual(tree(root), before);
+    assert.match((await cli('init', '--name=Shop', '--force')).stdout, /overwritten: .*POLICY\.md/);
   });
 
   it('scaffolds, checks and builds a repository, and creates a private signing key outside git', async () => {

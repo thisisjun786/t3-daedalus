@@ -281,6 +281,30 @@ describe('qa init', () => {
     assert.deepEqual(read(root, CONFIG).grandfathered, ['core/old']);
   });
 
+  it('asks for an offline runner only when a new config had nothing to detect one from', () => {
+    const hint = /^  next: set lanes\.offline\.runner in \.design-map\/qa\/config\.json to your project's test command/m;
+    const init = (root) => {
+      const res = cli(['qa', 'init', '--dir', root]);
+      assert.equal(res.status, 0, res.stderr);
+      return res.stdout;
+    };
+    const other = repo({ qa: false });
+    rmSync(join(other, 'package.json'));
+    assert.match(init(other), hint);
+    assert.doesNotMatch(init(other), hint, 'an existing config is the user\'s');
+    assert.doesNotMatch(init(repo({ qa: false })), hint);
+    const cargo = repo({ qa: false });
+    rmSync(join(cargo, 'package.json'));
+    write(cargo, 'Cargo.toml', '[workspace]\nmembers = []\n');
+    assert.doesNotMatch(init(cargo), hint);
+  });
+
+  it('shows in both help texts that --with-ci and --signer exclude each other', () => {
+    for (const args of [['qa', '--help'], ['qa', 'init', '--help'], ['--help']]) {
+      assert.match(cli(args).stdout, / init +\[--with-ci \[--force\]\] \| --signer <id>/, args.join(' '));
+    }
+  });
+
   it('creates a private signing key outside git and prints only its public half', () => {
     const root = repo();
     const home = temp('qa-home-');
