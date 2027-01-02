@@ -574,13 +574,63 @@ describe('goal brief', () => {
     return { fx, none, render: (blocklist = none) => renderGoalBrief('T1', { root: fx.root, ledger: fx.ledger, blocklist }) };
   };
 
-  it('opens with the door line for each kind of track', () => {
-    for (const [overrides, line] of [
-      [{}, 'Door / Playbook: invoke fg and devkit (read the matching playbook "feature" before coding).'],
-      [{ harden: true }, 'Door / Playbook: invoke fg, harden, devkit, and benchmark-checklist (no net-new features mixed in).'],
-      [{ door: 'fc' }, 'Door / Playbook: invoke fc (read-only).'],
-      [{ door: 'fw' }, 'Door / Playbook: invoke fw (read-only).'],
-    ]) assert.equal(build(overrides).render().split('\n')[0], line);
+  const routed = (overrides) => {
+    const lines = build(overrides).render().split('\n');
+    const block = lines.slice(0, lines.indexOf('# Track T1'));
+    assert.equal(lines.filter((l) => l.startsWith('Dispatch profile:')).length, 1);
+    assert.ok(block.length <= 8, 'the routing block stays compact');
+    return { door: block[0], profile: block[2], body: block.slice(3).join('\n') };
+  };
+  const reading = (playbook) => `(read the matching playbook "${playbook}" before coding).`;
+
+  it('routes read-only doors to the blind profile, whatever the playbook', () => {
+    for (const door of ['fw', 'fc', 'fu']) {
+      for (const playbook of ['feature', 'perf-issue', 'bug-fix']) {
+        const { door: first, profile, body } = routed({ door, playbook });
+        assert.equal(first, `Door / Playbook: invoke ${door} (read-only).`);
+        assert.equal(profile, 'Dispatch profile: read-only blind');
+        assert.match(body, /symptoms and evidence, with zero leading guesses[^]*Cite observed code and output[^]*zero repository edits/);
+      }
+    }
+  });
+
+  it('routes feature-shaped tracks to cook', () => {
+    for (const playbook of ['feature', 'prototype', 'visual-parity']) {
+      const { door, profile, body } = routed({ playbook });
+      assert.equal(door, `Door / Playbook: invoke fg, cook, and devkit ${reading(playbook)}`);
+      assert.equal(profile, 'Dispatch profile: execution-floor + cook');
+      assert.match(body, /no hedging, no band-aids that hide root causes[^]*Bones first: ship runnable working slices and cut overcooking[^]*discard the obvious cliché defaults first[^]*Empirical proof is mandatory[^]*capture screenshots and inspect them visually/);
+    }
+  });
+
+  it('routes performance tracks to benchmark-checklist', () => {
+    for (const playbook of ['perf-issue', 'hillclimb']) {
+      const { door, profile, body } = routed({ playbook });
+      assert.equal(door, `Door / Playbook: invoke fg, devkit, and benchmark-checklist ${reading(playbook)}`);
+      assert.equal(profile, 'Dispatch profile: execution-floor + perf');
+      assert.match(body, /no band-aids or caches that hide root causes[^]*real limiter[^]*physical ceiling math \("why not 2x\?"\)[^]*Vetted before\/after empirical proof/);
+    }
+  });
+
+  it('routes every other fg track to the plain execution floor, without harden or cook', () => {
+    for (const playbook of ['bug-fix', 'refactor', 'custom-playbook']) {
+      const { door, profile, body } = routed({ playbook });
+      assert.equal(door, `Door / Playbook: invoke fg and devkit ${reading(playbook)}`);
+      assert.equal(profile, 'Dispatch profile: execution-floor');
+      assert.match(body, /no hedging[^]*root causes directly: no band-aids, retries, or swallowed errors[^]*Stay inside the write scope: no unrelated refactors[^]*Empirical proof is mandatory/);
+      assert.doesNotMatch(`${door}\n${body}`, /harden|cook|benchmark-checklist/);
+    }
+  });
+
+  it('routes hardening by flag or kind, ahead of the playbook', () => {
+    for (const hardening of [{ harden: true }, { kind: 'harden' }]) {
+      for (const playbook of ['feature', 'perf-issue', 'refactor']) {
+        const { door, profile, body } = routed({ ...hardening, playbook });
+        assert.equal(door, 'Door / Playbook: invoke fg, harden, devkit, and benchmark-checklist (no net-new features mixed in).');
+        assert.equal(profile, 'Dispatch profile: execution-floor + harden');
+        assert.match(body, /no hedging, no band-aids[^]*physical and algorithmic ceiling arithmetic[^]*delete production code for a net-negative LOC[^]*past fixes into property tests[^]*implicit invariants[^]*Empirical proof is mandatory/);
+      }
+    }
   });
 
   it('embeds only mapped cards with sources, gates and scope, deterministically', () => {
@@ -634,7 +684,7 @@ describe('goal CLI', () => {
     assert.equal(goal('check', '--final').status, 1);
     assert.equal(JSON.parse(goal('next', '--json').stdout).ready[0].id, 'T1');
     assert.match(goal('next').stdout, /Ready \(1\)\n {2}T1 · fg\/feature · core\/a/);
-    assert.match(goal('brief', 'T1').stdout, /^Door \/ Playbook: invoke fg and devkit/);
+    assert.match(goal('brief', 'T1').stdout, /^Door \/ Playbook: invoke fg, cook, and devkit/);
 
     const alias = join(tempDir(), 'ddl');
     symlinkSync(BIN, alias);
