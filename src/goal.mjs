@@ -706,12 +706,62 @@ export function findPrivateLeaks(text, terms = []) {
   return leaks;
 }
 
-function entryLine(track) {
-  if (track.door !== 'fg') return `Door / Playbook: invoke ${track.door} (read-only).`;
-  if (isHarden(track)) {
-    return 'Door / Playbook: invoke fg, harden, devkit, and benchmark-checklist (no net-new features mixed in).';
+const COOK_PLAYBOOKS = new Set(['feature', 'prototype', 'visual-parity']);
+const PERF_PLAYBOOKS = new Set(['perf-issue', 'hillclimb']);
+
+/** The door line plus the dispatch profile that matches the track's shape. Hardening wins over the playbook. */
+function routingLines(track) {
+  if (track.door !== 'fg') {
+    return [
+      `Door / Playbook: invoke ${track.door} (read-only).`,
+      '',
+      'Dispatch profile: read-only blind',
+      '- Start from symptoms and evidence, with zero leading guesses.',
+      '- Cite observed code and output directly. Make zero repository edits.',
+    ];
   }
-  return `Door / Playbook: invoke fg and devkit (read the matching playbook "${track.playbook}" before coding).`;
+  if (isHarden(track)) {
+    return [
+      'Door / Playbook: invoke fg, harden, devkit, and benchmark-checklist (no net-new features mixed in).',
+      '',
+      'Dispatch profile: execution-floor + harden',
+      '- Full strength: no hedging, no band-aids.',
+      '- Do the physical and algorithmic ceiling arithmetic, and delete production code for a net-negative LOC.',
+      '- Turn past fixes into property tests, and prove or break implicit invariants.',
+      '- Empirical proof is mandatory.',
+    ];
+  }
+  const matching = `(read the matching playbook "${track.playbook}" before coding)`;
+  if (COOK_PLAYBOOKS.has(track.playbook)) {
+    return [
+      `Door / Playbook: invoke fg, cook, and devkit ${matching}.`,
+      '',
+      'Dispatch profile: execution-floor + cook',
+      '- Full strength: no hedging, no band-aids that hide root causes.',
+      '- Bones first: ship runnable working slices and cut overcooking.',
+      '- On UI/UX exploration, discard the obvious cliché defaults first.',
+      '- Empirical proof is mandatory. For UI, capture screenshots and inspect them visually.',
+    ];
+  }
+  if (PERF_PLAYBOOKS.has(track.playbook)) {
+    return [
+      `Door / Playbook: invoke fg, devkit, and benchmark-checklist ${matching}.`,
+      '',
+      'Dispatch profile: execution-floor + perf',
+      '- Full strength: no band-aids or caches that hide root causes.',
+      '- Profile the real limiter and do the physical ceiling math ("why not 2x?").',
+      '- Vetted before/after empirical proof is mandatory.',
+    ];
+  }
+  return [
+    `Door / Playbook: invoke fg and devkit ${matching}.`,
+    '',
+    'Dispatch profile: execution-floor',
+    '- Full strength: no hedging.',
+    '- Fix root causes directly: no band-aids, retries, or swallowed errors.',
+    '- Stay inside the write scope: no unrelated refactors.',
+    '- Empirical proof is mandatory.',
+  ];
 }
 
 function adrPointers(root, adrs) {
@@ -752,7 +802,7 @@ export function renderGoalBrief(trackId, { root: dir = process.cwd(), ledger: le
   const gates = ledger.gates.filter((g) => g.tracks.includes(track.id));
   const writes = track.writes ?? [];
   const lines = [
-    entryLine(track),
+    ...routingLines(track),
     '',
     `# Track ${track.id}`,
     '',
