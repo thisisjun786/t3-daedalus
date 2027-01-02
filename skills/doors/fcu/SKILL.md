@@ -12,10 +12,10 @@ Find the real defects that block or endanger a release, kill the false positives
 
 ## Workflow
 
-1. Read [references/zone-audit.md](./references/zone-audit.md) and decide the round. With no earlier packet, run a full Round 1. With an earlier packet and landed fixes, run a targeted Round 2+.
-2. Choose the verification lane from that reference: standard cross-provider pairs, or the optional Fable Ultracode lane after its quota check. Show the one-line disclosure, then continue.
-3. Pin the target commit SHA, create the isolated scratch copy, build the real artifact there, and partition the scope into zones.
-4. Call the Skill tool with "swarm" in read-only mode to run one **Hunter** per zone on the chosen lane, working only inside the scratch copy.
+1. Read [references/zone-audit.md](./references/zone-audit.md) and decide the round. A first audit of this target is a full Round 1. A return after fixes is a targeted Round 2+, even when the earlier packet is missing.
+2. Choose the verification lane from that reference: standard cross-provider pairs, or the optional Fable Ultracode lane after its quota check.
+3. Pin the target commit SHA, create the isolated scratch copy, build the real artifact there, and partition the scope into zones. Show the one-line disclosure, then continue.
+4. Call the Skill tool with "swarm" in read-only mode to run one **Hunter** per zone on the chosen lane, working only inside the scratch copy. State in each brief that repro files and build outputs may be written there and nowhere else.
 5. Give every candidate to an independent **Refuter** from a different provider that reruns the repro and tries to disprove it. When they still disagree, Call the Skill tool with "adjudicate".
 6. Apply the real-repro gate: rerun each surviving P0 and P1 yourself against the real built artifact and an ephemeral store. Downgrade or dismiss whatever does not reproduce.
 7. In a repository that contains `.design-map/qa/config.json`, Call the Skill tool with "feature-qa" in read-only audit mode inside the scratch copy, limited to offline scenarios, and merge its coverage gaps into the packet.

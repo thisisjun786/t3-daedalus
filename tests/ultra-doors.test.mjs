@@ -16,24 +16,50 @@ test('ultra doors are locked to manual invocation in both manifests', () => {
   }
 });
 
-test('only fcu carries the Fable Ultracode lane, and no ultra door inflates effort', () => {
-  const text = (name) => {
-    const dir = path.join(root, 'skills/doors', name);
-    return readdirSync(dir, { recursive: true, withFileTypes: true })
-      .filter((e) => e.isFile())
-      .map((e) => readFileSync(path.join(e.parentPath, e.name), 'utf8'))
-      .join('\n');
-  };
+const skillText = (group, name) => {
+  const dir = path.join(root, 'skills', group, name);
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => readFileSync(path.join(e.parentPath, e.name), 'utf8'))
+    .join('\n');
+};
+const allSkills = ['doors', 'primitives'].flatMap((group) => readdirSync(path.join(root, 'skills', group)).map((name) => [group, name]));
+
+test('no other skill mentions an ultra door, so none can start or suggest one', () => {
+  for (const [group, name] of allSkills) {
+    if (ULTRA.includes(name)) continue;
+    assert.doesNotMatch(skillText(group, name), /\b(?:fwu|fuu|fgu|fcu)\b/, name);
+  }
+});
+
+test('the Fable lane exists only in fcu, and no ultra door inflates effort', () => {
+  for (const [group, name] of allSkills) {
+    if (name !== 'fcu') assert.doesNotMatch(skillText(group, name), /claude-fable/i, name);
+  }
   for (const name of ULTRA) {
-    assert.doesNotMatch(text(name), /["'`](?:xhigh|max|ultra)["'`]/, name);
+    assert.doesNotMatch(skillText('doors', name), /\b(?:xhigh|ultracode: false)\b|["'`](?:max|ultra)["'`]/, name);
   }
   for (const name of ['fwu', 'fuu', 'fgu']) {
-    assert.doesNotMatch(text(name), /claude-fable|ultracode/i, name);
+    const text = skillText('doors', name);
+    assert.doesNotMatch(text, /ultracode:/i, name);
+    assert.ok(text.includes('never raise effort or switch to a flagship tier because this door was invoked'), name);
   }
-  const fcu = text('fcu');
-  for (const needle of ['claude-fable-5-2', 'ultracode: true', 'seven_day_fable', 'more than 5%']) {
-    assert.ok(fcu.includes(needle), needle);
+});
+
+test('the fcu Fable lane keeps its settings, quota gate, and hard stops', () => {
+  const fcu = skillText('doors', 'fcu');
+  for (const clause of [
+    '`claudeAgent/claude-fable-5-2` with `ultracode: true` and `effort: "high"`',
+    'more than 5% remaining in the Fable weekly window (`seven_day_fable`)',
+    'If the user asked for Fable and it does not qualify, stop',
+    'Never switch on your own',
+    'Never use it to write fixes, and never silently swap it',
+    'do not declare the round clean or the audit done',
+  ]) {
+    assert.ok(fcu.includes(clause), clause);
   }
+  assert.deepEqual([...new Set(fcu.match(/effort: "[a-z]+"/g))], ['effort: "high"']);
+  assert.ok(read('rules/AGENTS.md').includes('Never use Fable for coding or implementation.'));
 });
 
 test('documented skill counts match the shipped skills', () => {

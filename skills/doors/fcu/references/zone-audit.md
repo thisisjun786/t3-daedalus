@@ -11,18 +11,19 @@
 2. The Fable lane needs more than 5% remaining in the Fable weekly window (`seven_day_fable`) and in every other window of that account. Quota you cannot read does not count as headroom.
 3. If the user asked for Fable and it does not qualify, stop, report the remaining quota and reset time, and offer the standard lane. Never switch on your own. When you were only considering Fable yourself, use the standard lane and say so.
 4. Pass the lane as an explicit `target` on every worker. In the Fable brief, authorize internal fan-out inside the assigned zones and repeat the read-only limits.
-5. Before dispatch, disclose one line: `engine/model · effort setting · remaining quota · pinned commit/scope · zone count · host`. Then continue without waiting, since the user's invocation authorizes the run.
+5. After the commit and zones are fixed (sections 2 and 3) and right before the first worker is dispatched, disclose one line: `engine/model · effort setting · remaining quota · pinned commit/scope · zone count · host`. Then continue without waiting, since the user's invocation authorizes the run.
 6. If quota runs out or a provider falls back mid-run, stop dispatching, keep the finished results, and list unfinished zones as unverified.
 
-If Opus or Astra is unavailable, pair the remaining one with a strong model from another provider. If only one provider is left, use a fresh-context Refuter and report that the check was not cross-provider.
+If Opus or Astra is unavailable, pair the remaining one with a strong model from another provider. If only one provider is left, its findings are provisional: report them as not cross-verified, list their zones as unverified boundaries, and do not declare the round clean or the audit done.
 
 ## 2. Pin and isolate
 
-1. Resolve the target to a full commit SHA. Uncommitted changes are out of scope and listed as an unverified boundary, unless the user asks for them: then apply that exact diff to the copy and disclose it.
-2. Create a standalone copy at `/tmp/<project>-fcu-<sha>/`, for example with `git clone --no-hardlinks` and a detached checkout of the SHA. Do not use `git worktree`, which writes to the user's repository.
-3. Treat tracked source in the copy as read-only. Build outputs, ephemeral stores, and repro scripts go in untracked paths under the same directory. Give each worker that builds or writes state its own copy or build directory.
-4. Run the product with a scratch `HOME`, an ephemeral database or store, no credentials in the environment, and mocked or disabled paid APIs. Never read the user's home data or keychain.
-5. Build the real artifact the way the project ships it, and record the build command and version output.
+1. Resolve the target to a full commit SHA. Uncommitted changes are out of scope and listed as an unverified boundary, unless the user asks for them. In that case, commit that exact diff inside the scratch copy as a throwaway commit before the audit starts, and label every result `<sha> + uncommitted diff`, never the SHA alone.
+2. Set up the isolated environment first and use it for everything that follows, including the clone, the build, every repro, and every command a worker runs: a scratch `HOME`, no user or system Git config (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`), and no credentials. A toolchain or package cache installed under the real home may be exposed only by its exact path, and nothing may be written to it.
+3. Create a standalone copy at `/tmp/<project>-fcu-<sha>/`, for example with `git clone --no-hardlinks` and a detached checkout of the SHA. Do not use `git worktree`, which writes to the user's repository.
+4. Treat tracked source in the copy as read-only. Build outputs, ephemeral stores, and repro scripts go in untracked paths under the same directory. Give each worker that builds or writes state its own copy or build directory.
+5. Run the product with an ephemeral database or store and mocked or disabled paid APIs. Never read the user's home data or keychain.
+6. Build the real artifact the way the project ships it, and record the build command and version output.
 
 ## 3. Partition into zones
 
@@ -67,5 +68,5 @@ Run this only when the user invokes the door again after fixes land.
 2. Scope the round to three things: zones the fixes touched, adjacent seams where they could regress, and newly added code. Do not rerun unaffected clean zones. Carry their earlier result forward with the SHA it was proven at.
 3. Close a finding only when its original repro, rerun on the new build, shows the correct behavior and a Refuter could not reopen it with a variant. Keep finding IDs stable and mark each `closed`, `still open`, or `regressed`.
 4. Recheck the verified solid areas that the diff could reach.
-5. If the earlier packet or its repros are missing, rebuild them from the PRs or issues that recorded them. If that is not possible, say so and ask before paying for a new full round.
+5. If the earlier packet or its repros are missing, this is still a Round 2+. Rebuild them from the PRs or issues that recorded them. If that is not possible, say so and ask before paying for a new full round.
 6. Return the updated packet. The audit is done when `P0 == 0` and every targeted P1 is closed. Until then, report what remains and let the user decide on fixes and the next round.
