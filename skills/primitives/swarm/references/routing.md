@@ -53,8 +53,8 @@ Call `orchestrator_capabilities` once per thread before the first `delegate_task
      2. Drain or `task_cancel` every in-flight `delegate_task` child. Their wakeups belong to the old thread and cannot be transferred.
      3. Record each active PR session (`thread`) and open PR number (`pr`) in the project's ledger, or in `MEMORY.md` when the repository has no Design Map. Add open decisions to the handover.
      4. Run `git pull --ff-only` on the coordinator checkout, then launch and pin the new control tower on the local coordinator host.
-     5. The new tower reads the old thread, runs `daedalus goal next --gh` when a ledger exists, calls `watch_pull_request(until: "merged")` on each open PR and checks its current state (events from before the watch do not replay), then points `MEMORY.md` at itself.
-     6. Only then does the old tower call `unwatch_pull_request` and settle. Never archive it while launch notices are still pending.
+     5. The new tower reads the old thread, runs `daedalus goal next --gh` when a ledger exists, calls `watch_pull_request(until: "merged")` on each open PR and checks its current state (events from before the watch do not replay). It also reads every recorded PR session, including those with no PR yet, and sends each its own thread ID for escalations, because their launch notices still go to the old tower. Then it points `MEMORY.md` at itself.
+     6. Only then does the old tower call `unwatch_pull_request` and settle. Never archive it while launch notices are still pending; it relays any late one to the new tower.
    - **Active coordination & sidebar hygiene:** Track and steer sessions via `t3_thread_list`, `t3_thread_read`, and `t3_thread_send`, verify combined cross-PR integration back in the coordinator, and call `t3_thread_organize(action: "settle")` as soon as a PR is confirmed `MERGED` on GitHub or a dialogue/audit finishes so only live work remains in the sidebar.
    - **Role-based host placement (`t3_environment_links`):**
      - **Coordinator host (local):** Always keep Control Tower and Dialogue sessions on the local coordinator host for instant low-latency interaction.
