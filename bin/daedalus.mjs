@@ -89,7 +89,7 @@ Commands:
            Audit state lives outside git (default ~/.local/share/t3-workflow/audits/<project-id>/<loop-id>.json).
            Without --file, next, record and packet use the most recently opened loop.
 
-  qa       init [--with-ci [--force]] [--signer <id>] [--dir <repo>]
+  qa       init [--with-ci [--force]] | --signer <id>  [--dir <repo>]
            Seed the opt-in QA contract in .design-map/qa/, or create an Ed25519 signing key outside git.
            --with-ci also scaffolds the QA Offline and QA Proof caller workflows. --force overwrites those two only.
            due --base <ref> [--head <ref>] [--prior <file>] [--json] [--dir <repo>]
@@ -106,6 +106,11 @@ Global Options:
   -h, --help      Show this help message
   -v, --version   Show version
 `;
+
+const SWITCHES = new Set([
+  'help', 'version', 'force', 'check-doc', 'list', 'agent', 'issue', 'dry-run', 'write-doc',
+  'final', 'gh', 'no-gh', 'json', 'public',
+]);
 
 function parseArgs(argv) {
   const positional = [];
@@ -136,6 +141,11 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    // Any string is truthy, so `--force=false` would turn the switch on. `--force false` is the same mistake.
+    const [, name, value] = arg.match(/^--([^=]+)(=.*)?$/s) ?? [];
+    if (SWITCHES.has(name) && (value !== undefined || ['true', 'false'].includes(argv[i + 1]))) {
+      throw new Error(`Option --${name} takes no value`);
+    }
     if (arg === '-h' || arg === '--help') {
       flags.help = true;
     } else if (arg === '-v' || arg === '--version') {
@@ -177,7 +187,6 @@ const AUDIT_USAGE = {
   record: { flags: ['dir', 'file'], args: 1 },
   packet: { flags: ['dir', 'file', 'json', 'public', 'blocklist'], args: 0 },
 };
-const GOAL_SWITCHES = new Set(['force', 'final', 'gh', 'no-gh', 'json', 'public']);
 
 // A mistyped --final must not silently run the weaker check, so unknown flags are errors here.
 function assertGoalArgs(sub, args, flags) {
@@ -193,8 +202,7 @@ function assertGoalArgs(sub, args, flags) {
 function assertGoalFlags(usage, name, flags) {
   for (const [key, value] of Object.entries(flags)) {
     if (!usage.flags.includes(key)) throw new Error(`Unknown option --${key} for ${name}`);
-    if (GOAL_SWITCHES.has(key) && value !== true) throw new Error(`Option --${key} takes no value`);
-    if (!GOAL_SWITCHES.has(key) && !value) throw new Error(`Option --${key} requires a value`);
+    if (!value) throw new Error(`Option --${key} requires a value`);
   }
 }
 
