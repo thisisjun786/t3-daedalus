@@ -14,7 +14,7 @@ Answer a question too wide or too deep for an ordinary `fw` pass. Every fact com
 
 1. Lock the question, the decision it feeds, and what counts as answered. Restate observed symptoms, log any suggested cause as one unverified hypothesis, and pin the commit, version, or capture time of every source.
 2. Split the whole scope into non-overlapping zones by subsystem, data flow, or system boundary, sized to the question. Name an owner for each seam between zones.
-3. Call the Skill tool with "swarm" in read-only mode to run one **Hunter** per zone with its standard routing. Each brief is blind and symptom-only. It asks for the zone's anatomy from source, and for claims that each carry an exact location, a repeatable check, and what would disprove them.
+3. Call the Skill tool with "swarm" in Tier 2 in-session read-only mode to run one **Hunter** per zone in parallel across local and linked remote hosts, with its standard routing. Each brief is blind and symptom-only. It asks for the zone's anatomy from source, and for claims that each carry an exact location, a repeatable check, and what would disprove them.
 4. Give each Hunter's claims, without its reasoning or confidence, to an independent **Refuter** from a different provider. The Refuter opens the primary sources itself and tries to disprove each claim.
 5. Where reading cannot settle a claim, run a read-only runtime probe against a scratch copy or ephemeral store outside the repository. Give each Hunter or Refuter that runs one its own scratch directory, name its exact path in the brief, and allow writes there only.
 6. For outside facts, versions, or documented behavior, Call the Skill tool with "factcheck". When Hunter and Refuter still disagree, Call the Skill tool with "adjudicate".
@@ -26,7 +26,7 @@ Answer a question too wide or too deep for an ordinary `fw` pass. Every fact com
 - Read-only: zero repository edits and zero mutating commands on live systems. Remove probe artifacts afterward.
 - Trusted repositories (the user's own or confirmed by them) run probes and builds normally in an isolated worktree or temp directory. Untrusted or contributor-controlled code runs only inside OS isolation (container, VM, or OS sandbox) without credentials, or falls back to static read-only inspection. State which case applies in every worker brief.
 - User-invoked only: run when the user names this door, or when a coordinator brief relays that explicit request. Never start or suggest it from `fw`, `fu`, `fg`, `fc`, a PR, a checkpoint, or a release gate.
-- Ultra means a stricter process, not a bigger model. Keep the standard 2-axis routing and effort levels from `swarm`, and never raise effort or switch to a flagship tier because this door was invoked. The Fable verification lane belongs to `fcu` alone.
+- Ultra means wide parallel coverage plus a stricter process, not a bigger model. Keep the standard 2-axis routing and effort levels from `swarm`, and never raise effort or switch to a flagship tier because this door was invoked. The Fable verification lane belongs to `fcu` alone.
 - Zero guessing and zero summary-trusting: docs, comments, commit messages, and worker reports are leads until the source confirms them.
 - A claim stays unverified until a Refuter from another provider checked it. When no second provider is available, say so and report the affected claims as unverified.
 - Stop when the question is answered and no open gap could change the verdict. Do not keep digging for completeness.
