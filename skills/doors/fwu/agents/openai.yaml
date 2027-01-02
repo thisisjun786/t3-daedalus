@@ -1,0 +1,6 @@
+interface:
+  display_name: "fwu"
+  short_description: "Manual-only ultra research and deep forensics, read-only"
+  default_prompt: "Use $fwu to investigate this zone by zone with Hunter and Refuter checks, without editing."
+policy:
+  allow_implicit_invocation: false

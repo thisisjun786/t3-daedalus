@@ -1,0 +1,6 @@
+interface:
+  display_name: "fcu"
+  short_description: "Manual-only ultra codebase audit with real repros, read-only"
+  default_prompt: "Use $fcu to audit this codebase zone by zone and return a reproduced, fix-ready packet."
+policy:
+  allow_implicit_invocation: false

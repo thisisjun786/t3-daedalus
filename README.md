@@ -6,7 +6,7 @@
 
 `t3-daedalus` is the unified, zero-dependency engineering harness combining:
 1. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, `design-map` compat alias) — strict `.design-map/` drift & git-commit proof checker, hardened milestone `goal` ledger engine, anti-shallow brief compiler, self-hosted 2-tab multi-project web hub, and 6 SHA-pinned reusable GitHub Actions workflows.
-2. **42 Cross-Runtime Agent Skills** — 4 cognitive entry doors (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena) routing **38 shared primitives** adapted from **xQc prompting loops**, **Paperthin verification skills**, and **Lauren Tan's pstack engineering kit** (25 principles + 19 T3-adapted playbooks), plus `harden`, Design-Map-gated `goal-ledger`, multi-pass `drift-audit`, and product-entry `feature-qa`.
+2. **46 Cross-Runtime Agent Skills** — 4 cognitive entry doors (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena) and 4 manual-only Ultra doors (`fwu`, `fuu`, `fgu`, `fcu`) routing **38 shared primitives** adapted from **xQc prompting loops**, **Paperthin verification skills**, and **Lauren Tan's pstack engineering kit** (25 principles + 19 T3-adapted playbooks), plus `harden`, Design-Map-gated `goal-ledger`, multi-pass `drift-audit`, and product-entry `feature-qa`.
 
 ## Architecture
 
@@ -17,20 +17,21 @@ t3-daedalus/
 ├── tests/             Node built-in test runner (`npm test`)
 ├── skills/
 │   ├── doors/         fw · fu · fg · fc (4 entry points, supporting sw and vs suffixes)
+│   │                  fwu · fuu · fgu · fcu (4 manual-only Ultra doors)
 │   └── primitives/    38 shared skills in an acyclic DAG (including devkit, harden, goal-ledger, drift-audit, feature-qa)
 ├── scripts/gates/     Strict skill & repo contract gate (`npm run check`)
 ├── .github/workflows/ Reusable CI kit (6 hardened workflows) + repo CI
 ├── deploy/            Hardened non-root Docker hub & systemd auto-sync scripts
-└── install.sh         Installs all 42 skills across local runtimes (+ optional CLI symlinks)
+└── install.sh         Installs all 46 skills across local runtimes (+ optional CLI symlinks)
 ```
 
 ## Quick Start
 
 ```sh
-# 1. Verify all 42 skills + run full Node test suite
+# 1. Verify all 46 skills + run full Node test suite
 npm run check && npm test
 
-# 2. Install all 42 skills across local runtimes (and link daedalus/ddl/design-map into ~/.local/bin)
+# 2. Install all 46 skills across local runtimes (and link daedalus/ddl/design-map into ~/.local/bin)
 ./install.sh --with-cli
 
 # 3. Initialize & validate a repository's Design Map
@@ -60,6 +61,19 @@ daedalus goal audit packet
 | **[fu](skills/doors/fu/SKILL.md)** | `fusw`, `fuvs` | Decode messy slop, sharpen depth, and lock specs or milestone ledgers | Yes |
 | **[fg](skills/doors/fg/SKILL.md)** | `fgsw`, `fgvs` | Cook, apply devkit playbooks, swarm across T3 models, harden, verify delivery | |
 | **[fc](skills/doors/fc/SKILL.md)** | `fcsw`, `fcvs` | Verify real artifacts, interrogate with repros, run blunt verdicts | Yes |
+
+### Ultra Doors (Manual Only)
+
+For the rare job that needs a stricter process: deeper extraction from real sources, independent refutation of every claim, and a clear finish. Ultra does not mean a bigger model or higher effort. Agents never start these or suggest them: they run only when you type the name.
+
+| Door | What it adds | Closes with | Read-only |
+| :--- | :--- | :--- | :---: |
+| **[fwu](skills/doors/fwu/SKILL.md)** | Zone-by-zone anatomy of a codebase or system, Hunter and Refuter cross-checks, runtime probes | A decision-ready verdict, split into verified, refuted, and unverified | Yes |
+| **[fuu](skills/doors/fuu/SKILL.md)** | Domain rules from source, outside references, competing options, probes aimed at the weakest premise | A locked spec with pass/fail criteria and explicit cuts | Yes |
+| **[fgu](skills/doors/fgu/SKILL.md)** | Bones-first build, product-entry QA, live-use interrogation, blind refutation, scoped hardening | Pass/fail proof for every done check | |
+| **[fcu](skills/doors/fcu/SKILL.md)** | Full-codebase audit with real repros, then re-checks of only what the fixes touched | File-disjoint PR fix clusters, solid areas, and unverified boundaries | Yes |
+
+`fwu`, `fuu`, and `fgu` use the same model routing as the ordinary doors. Only `fcu` can add an optional Fable Ultracode lane, for read-only verification and only with more than 5% of the weekly Fable quota left. If you ask for Fable and the quota is too low, it stops and tells you.
 
 ### Two-Tier Smart Routing
 

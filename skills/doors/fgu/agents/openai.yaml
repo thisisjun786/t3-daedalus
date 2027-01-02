@@ -1,0 +1,6 @@
+interface:
+  display_name: "fgu"
+  short_description: "Manual-only ultra full-cycle build, QA, and proof"
+  default_prompt: "Use $fgu to take this from bones to proven delivery with QA and blind refutation."
+policy:
+  allow_implicit_invocation: false
