@@ -61,6 +61,22 @@ daedalus goal audit packet
 | **[fg](skills/doors/fg/SKILL.md)** | `fgsw`, `fgvs` | Cook, apply devkit playbooks, swarm across T3 models, harden, verify delivery | |
 | **[fc](skills/doors/fc/SKILL.md)** | `fcsw`, `fcvs` | Verify real artifacts, interrogate with repros, run blunt verdicts | Yes |
 
+### Two-Tier Smart Routing
+
+The doors behave differently depending on who is talking to them.
+
+1. **Front-End Reception (you to a door or coordinator):** New features, large or multi-PR work, vague requests, and direction shifts get one short confirmation before work fans out. It restates your goal, sets a 5-part contract (`Goal`, `Done Check`, `Proof`, `Known Facts`, `Constraints`), and maps your words to domain terms with plain meanings. Trivial edits, plain questions, and already-confirmed follow-ups skip it.
+2. **Back-End Firepower Dispatch (coordinator to team-lead or worker):** Workers receive the same 5-part contract as a specialist brief, without the conversation or any unverified guesses. Every execute session keeps one floor (full strength, root-cause fixes, real proof, only the matched playbook), plus a mix chosen by task shape:
+
+| Task shape | Added firepower |
+| :--- | :--- |
+| New features, prototypes, UI, creative exploration | `cook`: bones first, runnable prototypes over prose plans |
+| Core engine, hot paths, performance, trailing post-merge lane | `harden` + `benchmark-checklist`, never mixed with new features |
+| Ordinary bug fixes, refactors, docs, ops | The floor and the matched `devkit` playbook only |
+| Read-only research, root cause, blind audit | Symptom-only blind brief with hunches removed |
+
+Full rules: [`decode`](skills/primitives/decode/SKILL.md) for reception and [`swarm` routing](skills/primitives/swarm/references/routing.md) for dispatch.
+
 ## The 38 Shared Primitives (`skills/primitives/`)
 
 - **Swarm, Arena & Milestone Orchestration:** [`swarm`](skills/primitives/swarm/SKILL.md), [`goal-ledger`](skills/primitives/goal-ledger/SKILL.md) (Design-Map-gated milestone cycle & `/goal` wave driver; refuses to run without `.design-map/`), [`drift-audit`](skills/primitives/drift-audit/SKILL.md) (read-only multi-pass drift audit that stops on evidence and hands back one Drift Packet), [`feature-qa`](skills/primitives/feature-qa/SKILL.md) (feature map plus 2-layer QA through real product entry points, in repos that opt in), [`fre`](skills/primitives/fre/SKILL.md) (reverse engineering on the uncensored lane via externally installed REA `reverse-engineer-anything`), [`arena`](skills/primitives/arena/SKILL.md)

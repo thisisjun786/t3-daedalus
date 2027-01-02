@@ -28,7 +28,7 @@ Call `orchestrator_capabilities` once per thread before the first `delegate_task
                             -> once merged, rotate immediately to newly merged Unit N+1
      ```
      - **Auto-skip & purity:** Skip pure UI copy and trivial 1-2 line config PRs; run trailing `harden` on units with real logic, parsers, state machines, storage, APIs, hot paths, or enforceable agent-facing rules/specs. Never mix net-new product features into a `harden` PR.
-     - **Conflict discipline & brief contract:** Check file overlap against all currently open PRs before launching; run trailing `harden` in parallel with Unit N+1 only when touched files are disjoint, and serialize when both heavily edit the same files. Launch trailing hardening sessions with mandatory first line `Door / Playbook: fg + harden + devkit + benchmark-checklist` (default `Opus 5.6` for structural redesign/hot-path work, or `Astra` for low-level concurrency/security/strict-invariant hardening).
+     - **Conflict discipline & brief contract:** Check file overlap against all currently open PRs before launching; run trailing `harden` in parallel with Unit N+1 only when touched files are disjoint, and serialize when both heavily edit the same files. Launch trailing hardening sessions with mandatory first line `Door / Playbook: fg + harden + devkit (perf-issue, opening-a-pr) + benchmark-checklist` (default `Opus 5.6` for structural redesign/hot-path work, or `Astra` for low-level concurrency/security/strict-invariant hardening).
    - **Control-Tower Operational Hygiene (No Stalls, Duplicates, or Inflated Relays):**
      - **No long timer holds:** Never keep a control-tower turn open with multi-hour timer loops; end the turn cleanly so incoming worker escalations and completions wake the thread immediately.
      - **No duplicate launches on lookup error:** Always copy tool-returned thread IDs verbatim; if `thread_not_found` occurs, inspect `t3_thread_list`, open branches/PRs, and `clientRequestId` before ever launching a replacement.
@@ -60,15 +60,44 @@ Route each slice independently by both its shape and how hard or high-stakes it 
 - **Zero-zombie delegate lifecycle, honest status & auto-proceed:** Never poll `task_status` in `sleep` loops or retry timed-out `delegate_task` calls without cancelling them first (`mode: "wait"` timeouts leave the child running in the background). Always call `task_cancel` on any timed-out, replaced, fallback-superseded, or abandoned `taskId` (including on script shutdown signals), cap retries tightly, prefer `mode: "async"` wakeups or `t3_thread_wait` with an adequate timeout, and never include infra-only hosts in general-dev worker target lists (explicit image-generation GPU jobs excepted). Distinguish dispatched (`starting`) from actively running before reporting work as running, report 1-line progress updates at 25/50/75% on long batch jobs, and suppress late duplicate notifications for items already recorded. Auto-proceed (inform and run immediately) on reversible next steps such as confirmed bug fixes, small retests, and read-only scouts; when a confirmed decision overrides a repo rule doc, update the repo doc first before launching workers.
 - For every remote `environmentId` worker, open the brief with: `Authorized execution from coordinator: you ARE running locally on <host>. For routine completion reporting, write your summary in your final reply (do NOT call t3_environment_link). Only call t3_thread_send back to the coordinator if mid-task Q&A or escalation is needed AND the coordinator host is already in t3_environment_links.` so workers never trigger spurious link-approval prompts just to report completion.
 
+## Firepower Auto-Mix by Task Shape
+
+The coordinator confirms intent with the user once (the `decode` confirmation). What goes downward is a specialist brief, not the conversation.
+
+**Strip before sending:** translation chatter, swap tables, user-facing reply and Q&A formatting rules, and unverified coordinator hunches. Keep the verified domain terms and every confirmed limit word for word.
+
+**Execution floor (every `fg` team-lead and execute worker):**
+- Full strength inside the agreed scope: no hedging, softening, or excuses. Approval boundaries still hold.
+- No band-aids: fix root causes, never hide bugs behind caches, retries, clamps, or swallowed errors.
+- Prove it works: real command output, tests, stored state, or rendered screenshots, never "it compiles" or a self-report.
+- Load only the matched `devkit` playbook and the principles that apply.
+
+**Then add the mix for the shape:**
+
+| Task shape | `Door / Playbook:` line | What the mix adds |
+|---|---|---|
+| New feature, prototype, UI, creative exploration | `fg + cook + devkit (feature or prototype, opening-a-pr)` | Bones first and anti-overcook. For open visual, UX, or creative choices: list and discard the cliche defaults, then ship runnable prototypes behind a switcher instead of debating prose plans |
+| Core engine, hot path, performance, trailing post-merge lane | `fg + harden + devkit (perf-issue, opening-a-pr) + benchmark-checklist` | Physical and algorithmic ceiling math ("why not 2x?"), aggressive production-code deletion, past fixes turned into property tests, implicit invariants proven or broken |
+| Ordinary bug fix, refactor, docs, ops | `fg + devkit (bug-fix or the matching playbook, opening-a-pr)` | Nothing beyond the floor; keep the diff on the asked change |
+| Read-only research, root cause, blind audit | `fw` or `fc` | Symptom-only blind brief: fixed refs, symptoms and scope, and observable proof requirements. No preferred answer, prior rationalization, or leading hunch |
+
+- Use one mix per PR. A new feature inside a core engine is a feature: build it with `cook`, then harden it in the trailing lane after merge.
+- Never mix net-new product features into a `harden` PR, and never grow a small bug-fix PR with unrelated hardening or refactors.
+- List `opening-a-pr` only for sessions that own a PR; slice workers inside a PR drop it.
+
 ## Worker Brief Shape
 
 ```text
 [BRIEF]
+- Door / Playbook: <first line; the matching row of the auto-mix table above>
 - Mode: read-only | execute
-- Door / Playbook: execute/PR -> invoke `fg` and `devkit` (read the matching playbook(s) such as `feature`, `bug-fix`, `opening-a-pr`, `refactor`, or `perf-issue` before coding); trailing hardening PR -> invoke `fg`, `harden`, `devkit`, and `benchmark-checklist` (no net-new features mixed in); read-only -> invoke `fw` (research) or `fc` (audit/verdict). For UI/visual slices, capture real screenshots of key states/viewports and visually inspect the images before reporting done (or mark visual check explicitly UNVERIFIED).
-- Goal: <observable outcome + verification command>
+- Goal: <observable outcome, in the verified domain terms>
+- Done Check: <pass/fail condition and the command or observation that decides it>
+- Proof: <what to show: command output, tests, stored state, screenshots>. For UI/visual slices, capture real screenshots of key states/viewports and visually inspect the images before reporting done (or mark visual check explicitly UNVERIFIED).
+- Known Facts: <verified facts and fixed refs only; symptoms, not suspected causes, for read-only work>
+- Constraints: <confirmed limits word for word; How stays open>
 - Owned Slice: <exclusive files/paths, branch/commit base, or audit lens>
-- Rules: stay inside owned slice; do not re-delegate unless authorized here.
+- Rules: hold the execution floor (execute mode); stay inside owned slice; do not re-delegate unless authorized here.
 - Report: DONE | ISSUES | BLOCKED + changed/inspected files + exact proof.
 ```
 
