@@ -7,13 +7,13 @@ Inspect the real source first and run read-only research, technical comparison, 
 
 ## Goal
 
-Give the user a fast, blunt, evidence-backed explanation without guessing from memory, summaries, or assumptions. `fw` is strictly read-only and uses local parallel read-only scouts by default whenever investigation spans multiple areas. `fwsw` runs control-tower multi-session read-only investigation per domain (with remote dispatch when needed); `fwvs` runs competing root-cause hypotheses in blind arena mode when the cause is unclear.
+Give the user a fast, blunt, evidence-backed explanation without guessing from memory, summaries, or assumptions. `fw` is strictly read-only and adds a few local parallel read-only scouts when investigation spans multiple areas. `fwsw` turns that into an aggressive read-only swarm across local and linked remote hosts, all inside the current session, for deeper and wider coverage; `fwvs` runs competing root-cause hypotheses in blind arena mode when the cause is unclear.
 
 ## Workflow
 
 1. Identify the exact artifact, bug, system, or decision the user asked about. For a bug or symptom report, restate what was observed first and treat any cause suggested by the user or a coordinator as one unverified hypothesis, never the starting point.
 2. When the user invokes `fwvs`, Call the Skill tool with "arena" in read-only hypothesis mode so independent models compete to prove the root cause with real evidence.
-3. When the scope of a multi-session sweep is ambiguous, Call the Skill tool with "decode" to confirm it once before fanning out (its skip list applies). When the user invokes `fwsw`, Call the Skill tool with "swarm" in Tier 2 control-tower multi-session read-only mode (opening dedicated read-only sessions per domain/area and using remote hosts only when justified). When plain `fw` spans many files or systems, Call the Skill tool with "swarm" in Tier 1 local read-only mode.
+3. When the scope of an `fwsw` sweep is ambiguous, Call the Skill tool with "decode" to confirm it once before fanning out (its skip list applies). When the user invokes `fwsw`, Call the Skill tool with "swarm" in Tier 2 in-session read-only mode: async `delegate_task` workers across local and linked remote hosts, reporting back into this session, one per domain or area. Open separate top-level read-only sessions only when the user explicitly asks for interactive sidebar threads. When plain `fw` spans many files or systems, Call the Skill tool with "swarm" in Tier 1 local read-only mode.
 4. Otherwise read the real source directly (code, logs, git history, configs, or docs).
 5. Pick specialized investigation primitives when they fit:
    - Motivation or history ("why was this built this way?"): Call the Skill tool with "why".

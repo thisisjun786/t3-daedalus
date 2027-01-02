@@ -5,8 +5,8 @@
 > **Edition note:** `thisisjun786/t3-daedalus` is the active standalone **Daedalus for T3 Code** harness (CLI commands stay `daedalus`, `ddl`, and `design-map`). When the LINA / **Larnax**-integrated edition becomes canonical, this repository serves as the T3 Code bridge and reference implementation.
 
 `t3-daedalus` is the unified, zero-dependency engineering harness combining:
-1. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, `design-map` compat alias) — strict `.design-map/` drift & git-commit proof checker, hardened milestone `goal` ledger engine, anti-shallow brief compiler, self-hosted 2-tab multi-project web hub, and 6 SHA-pinned reusable GitHub Actions workflows.
-2. **46 Cross-Runtime Agent Skills** — 4 cognitive entry doors (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena) and 4 manual-only Ultra doors (`fwu`, `fuu`, `fgu`, `fcu`) routing **38 shared primitives** adapted from **xQc prompting loops**, **Paperthin verification skills**, and **Lauren Tan's pstack engineering kit** (25 principles + 19 T3-adapted playbooks), plus `harden`, Design-Map-gated `goal-ledger`, multi-pass `drift-audit`, and product-entry `feature-qa`.
+1. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, `design-map` compat alias) — strict `.design-map/` drift & git-commit proof checker, hardened milestone `goal` ledger engine, anti-shallow brief compiler, self-hosted 2-tab multi-project web hub, and 7 SHA-pinned reusable GitHub Actions workflows.
+2. **46 Cross-Runtime Agent Skills** — 4 cognitive entry doors (`fw`, `fu`, `fg`, `fc`) on a 3-step intensity dial (default, `+ sw` aggressive swarm, `+ u` manual-only Ultra doors `fwu`, `fuu`, `fgu`, `fcu`) plus `+ vs` opt-in blind arena, routing **38 shared primitives** adapted from **xQc prompting loops**, **Paperthin verification skills**, and **Lauren Tan's pstack engineering kit** (25 principles + 19 T3-adapted playbooks), plus `harden`, Design-Map-gated `goal-ledger`, multi-pass `drift-audit`, and product-entry `feature-qa`.
 
 ## Architecture
 
@@ -16,11 +16,11 @@ t3-daedalus/
 ├── src/               Zero-dep Node >=22 ESM engine (schema, check, goal, audit, brief, build, issue, hub, ci-kit)
 ├── tests/             Node built-in test runner (`npm test`)
 ├── skills/
-│   ├── doors/         fw · fu · fg · fc (4 entry points, supporting sw and vs suffixes)
+│   ├── doors/         fw · fu · fg · fc (4 entry points, each with sw and vs suffixes)
 │   │                  fwu · fuu · fgu · fcu (4 manual-only Ultra doors)
 │   └── primitives/    38 shared skills in an acyclic DAG (including devkit, harden, goal-ledger, drift-audit, feature-qa)
 ├── scripts/gates/     Strict skill & repo contract gate (`npm run check`)
-├── .github/workflows/ Reusable CI kit (6 hardened workflows) + repo CI
+├── .github/workflows/ Reusable CI kit (7 hardened workflows) + repo CI
 ├── deploy/            Hardened non-root Docker hub & systemd auto-sync scripts
 └── install.sh         Installs all 46 skills across local runtimes (+ optional CLI symlinks)
 ```
@@ -62,9 +62,25 @@ daedalus goal audit packet
 | **[fg](skills/doors/fg/SKILL.md)** | `fgsw`, `fgvs` | Cook, apply devkit playbooks, swarm across T3 models, harden, verify delivery | |
 | **[fc](skills/doors/fc/SKILL.md)** | `fcsw`, `fcvs` | Verify real artifacts, interrogate with repros, run blunt verdicts | Yes |
 
+### The 3-Step Intensity Dial
+
+The door says what kind of work you want. The dial says how hard to go at it.
+
+| Step | Research | Clarify, design | Execute | Audit | What changes |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **1. Default** | `fw` | `fu` | `fg` | `fc` | Tiny tasks are done directly. Bigger ones get a few local subagents when that helps |
+| **2. `+ sw`** | `fwsw` | `fusw` | `fgsw` | `fcsw` | An aggressive swarm of subagents across your local and linked remote machines, for deeper and wider coverage |
+| **3. `+ u`** (manual only) | `fwu` | `fuu` | `fgu` | `fcu` | The same wide coverage plus extreme process rigor: primary sources, Hunter and Refuter pairs, real repros, pass/fail closure |
+| **`+ vs`** (separate, opt-in) | `fwvs` | `fuvs` | `fgvs` | `fcvs` | A blind head-to-head between independent candidates |
+
+Where `sw` work shows up:
+
+- **Read-only sweeps and single PRs** (`fwsw`, `fusw`, `fcsw`, or `fgsw` on one PR) run inside the session you are in, so your sidebar stays clean. Separate read-only sessions open only when you ask for interactive threads.
+- **Two or more independent PRs** each get their own top-level worktree session, and each session can run its own subagents.
+
 ### Ultra Doors (Manual Only)
 
-For the rare job that needs a stricter process: deeper extraction from real sources, independent refutation of every claim, and a clear finish. Ultra does not mean a bigger model or higher effort. Agents never start these or suggest them: they run only when you type the name.
+Step 3 of the dial, for the rare job that needs a stricter process: deeper extraction from real sources, independent refutation of every claim, and a clear finish. Ultra does not mean a bigger model or higher effort. Agents never start these or suggest them: they run only when you type the name.
 
 | Door | What it adds | Closes with | Read-only |
 | :--- | :--- | :--- | :---: |
@@ -75,7 +91,7 @@ For the rare job that needs a stricter process: deeper extraction from real sour
 
 `fwu`, `fuu`, and `fgu` use the same model routing as the ordinary doors. Only `fcu` can add an optional Fable Ultracode lane, for read-only verification and only with more than 5% of the weekly Fable quota left. If you ask for Fable and the quota is too low, it stops and tells you.
 
-### Two-Tier Smart Routing
+### Two-Sided Smart Routing
 
 The doors behave differently depending on who is talking to them.
 

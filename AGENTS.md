@@ -1,7 +1,7 @@
 # t3-daedalus (Daedalus for T3) Authoring Guide
 
 `t3-daedalus` (`thisisjun786/t3-daedalus`) is the active **Daedalus for T3 Code** unified engineering harness (ahead of the canonical LINA / **Larnax**-integrated edition; CLI commands stay `daedalus`, `ddl`, and `design-map`). It combines:
-1. **Four cognitive entry doors** (`fw`, `fu`, `fg`, `fc`, supporting `sw` parallel swarm and `vs` opt-in blind arena suffixes) plus **four manual-only Ultra doors** (`fwu`, `fuu`, `fgu`, `fcu`), routing **38 shared, door-agnostic primitives** (46 skills total, including `devkit` with 25 principles + 19 T3 playbooks, `harden`, `goal-ledger`, `drift-audit`, and `feature-qa`).
+1. **Four cognitive entry doors** (`fw`, `fu`, `fg`, `fc`) on a **3-step intensity dial**: default, `+ sw` (aggressive swarm across local and linked hosts), and `+ u` (**four manual-only Ultra doors** `fwu`, `fuu`, `fgu`, `fcu`), plus the `+ vs` opt-in blind arena, routing **38 shared, door-agnostic primitives** (46 skills total, including `devkit` with 25 principles + 19 T3 playbooks, `harden`, `goal-ledger`, `drift-audit`, and `feature-qa`).
 2. **Executable Design Map & Goal Ledger CLI** (`daedalus`, `ddl`, and `design-map` compatibility alias — zero-dependency Node.js `>=22` ESM): drift checker, real git commit proof verification, anti-shallow brief compiler, hardened `goal` ledger engine, multi-pass `goal audit` drift loop, self-hosted multi-project web hub, and reusable GitHub Actions CI kit.
 
 ## Layout
@@ -49,8 +49,9 @@ Rules enforced by `npm run check` and `npm test`:
 5. Every `SKILL.md` contains `## Goal`, `## Workflow`, `## Rules`, and `## Verification`, with no `../` links, no `[TODO:` placeholders, and no em dashes.
 6. Calls across `## Workflow` form an acyclic graph and never target a user-invoked skill or an unshipped skill.
 7. Skills may depend on externally installed skills declared in frontmatter as `metadata: "requires=<kebab-name>"` (for example `fre` requires REA's `reverse-engineer-anything`).
-8. The Ultra doors (`fwu`, `fuu`, `fgu`, `fcu`) stay user-invoked only and mean a stricter process, not higher model effort. The Fable Ultracode lane appears only in `fcu`, for read-only verification.
-9. Public-repo hygiene: never commit private hostnames, local paths, `t3-thread://` links, or private goal ledgers inside git repositories.
+8. The Ultra doors (`fwu`, `fuu`, `fgu`, `fcu`) stay user-invoked only and mean a stricter process on top of the `sw` fan-out, not higher model effort. No other skill may mention them. The Fable Ultracode lane appears only in `fcu`, for read-only verification.
+9. Read-only `sw` work (`fwsw`, `fusw`, `fcsw`) fans out as async `delegate_task` subagents inside the current session. Dedicated top-level sessions are for 2+ independent PRs, PRs launched by an appointed control tower, or an explicit user request. Keep the doors, `swarm`, `rules/AGENTS.md`, and `README.md` in agreement on this.
+10. Public-repo hygiene: never commit private hostnames, local paths, `t3-thread://` links, or private goal ledgers inside git repositories.
 
 ## Attribution
 

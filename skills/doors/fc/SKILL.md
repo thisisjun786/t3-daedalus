@@ -7,13 +7,13 @@ Open the real output, audit it cold with zero self-deception, and return blunt e
 
 ## Goal
 
-Separate real working quality from plausible-looking AI slop and self-reported "done" claims. Plain `fc` already runs local parallel audit lenses when multiple checks apply. `fcsw` runs control-tower multi-session read-only verification per domain or PR (with remote dispatch when needed); `fcvs` runs blind A-vs-B comparison judging on existing candidates.
+Separate real working quality from plausible-looking AI slop and self-reported "done" claims. Plain `fc` already runs a few local parallel audit lenses when multiple checks apply. `fcsw` turns that into an aggressive read-only audit swarm across local and linked remote hosts, all inside the current session; `fcvs` runs blind A-vs-B comparison judging on existing candidates.
 
 ## Workflow
 
 1. Open the actual artifacts, diffs, logs, or running outputs directly; never trust an earlier summary or "it compiles" claim. For a symptom report, restate what was observed and audit from there; a cause suggested by the user or a coordinator is an unverified hypothesis. For UI, frontend, or visual targets, render the screen, capture screenshots of key states/viewports, and visually inspect the images directly instead of auditing code or CSS alone.
 2. When the user invokes `fcvs` to judge competing existing variants or proposals side by side, Call the Skill tool with "arena" in read-only judging mode under neutral labels.
-3. When the scope of a multi-session sweep is ambiguous, Call the Skill tool with "decode" to confirm it once before fanning out (its skip list applies). When the user invokes `fcsw`, Call the Skill tool with "swarm" in Tier 2 control-tower multi-session read-only mode (opening dedicated read-only audit sessions per domain/PR and using remote hosts only when justified). When plain `fc` runs multiple independent checks (defects, mocks, eval leakage, cold read, aura), Call the Skill tool with "swarm" in Tier 1 local read-only mode.
+3. When the scope of an `fcsw` sweep is ambiguous, Call the Skill tool with "decode" to confirm it once before fanning out (its skip list applies). When the user invokes `fcsw`, Call the Skill tool with "swarm" in Tier 2 in-session read-only mode: async `delegate_task` workers across local and linked remote hosts, reporting back into this session, one per domain, PR, or audit lens. Open separate top-level read-only sessions only when the user explicitly asks for interactive sidebar threads. When plain `fc` runs multiple independent checks (defects, mocks, eval leakage, cold read, aura), Call the Skill tool with "swarm" in Tier 1 local read-only mode.
 4. For progress checks, compare real state against open asks and list what is verified done, what is still open, and any mismatched report.
 5. Pick specialized audit primitives that fit the target:
    - Diff verdicts, numbered variants, or blunt user feedback (`absolute cinema`, `garbage`, `you fell off`): Call the Skill tool with "verdict".
