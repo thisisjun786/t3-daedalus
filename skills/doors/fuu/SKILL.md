@@ -24,6 +24,7 @@ Return a spec that survived a serious attempt to falsify it, with pass/fail acce
 ## Rules
 
 - Read-only: zero repository edits and no production code. Probes touch no live data and are removed afterward, with only compact repro scripts kept outside the repository.
+- Trusted repositories (the user's own or confirmed by them) run probes and builds normally in an isolated worktree or temp directory. Untrusted or contributor-controlled code runs only inside OS isolation (container, VM, or OS sandbox) without credentials, or falls back to static read-only inspection. State which case applies in every worker brief.
 - User-invoked only: run when the user names this door, or when a coordinator brief relays that explicit request. Never start or suggest it from `fw`, `fu`, `fg`, `fc`, a PR, a checkpoint, or a release gate.
 - Ultra means a stricter process, not a bigger model. Keep the standard 2-axis routing and effort levels from `swarm`, and never raise effort or switch to a flagship tier because this door was invoked. The Fable verification lane belongs to `fcu` alone.
 - Never return `commit` while an ambiguity could change what gets built. A premise that cannot be tested yet becomes a named risk with an owner and the check that settles it, never a silent assumption.

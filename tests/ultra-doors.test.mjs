@@ -55,12 +55,19 @@ test('the fcu Fable lane and audit keep their settings, quota gate, and hard sto
     'Never switch on your own',
     'Never use it to write fixes, and never silently swap it',
     'do not declare the round clean or the audit done',
-    'Never run code from an outside contributor or an unfamiliar source on the host.',
   ]) {
     assert.ok(fcu.includes(clause), clause);
   }
   assert.deepEqual([...new Set(fcu.match(/effort: "[a-z]+"/g))], ['effort: "high"']);
   assert.ok(read('rules/AGENTS.md').includes('Never use Fable for coding or implementation.'));
+});
+
+test('every ultra door isolates untrusted code or falls back to reading it', () => {
+  for (const name of ULTRA) {
+    const text = skillText('doors', name);
+    assert.match(text, /Untrusted or contributor-controlled code/, name);
+    assert.ok(text.includes('inside OS isolation (container, VM, or OS sandbox)'), name);
+  }
 });
 
 test('documented skill counts match the shipped skills', () => {

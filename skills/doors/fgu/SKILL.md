@@ -28,6 +28,7 @@ Deliver a root-cause solution that works through the real product entry point, s
 ## Rules
 
 - Zero hedging and zero band-aids: never hide a defect behind a cache, retry, clamp, timeout, or swallowed error. A cache or retry is allowed only as a designed part of the solution with its own proof.
+- Trusted repositories (the user's own or confirmed by them) run probes and builds normally in an isolated worktree or temp directory. Untrusted or contributor-controlled code runs only inside OS isolation (container, VM, or OS sandbox) without credentials, or falls back to static read-only inspection. State which case applies in every worker brief.
 - User-invoked only: run when the user names this door, or when a coordinator brief relays that explicit request. Never start or suggest it from `fw`, `fu`, `fg`, `fc`, a PR, a checkpoint, or a release gate.
 - Ultra means a stricter process, not a bigger model. Keep the standard 2-axis routing and effort levels from `swarm`, and never raise effort or switch to a flagship tier because this door was invoked. The Fable verification lane belongs to `fcu` alone.
 - Never ship without a completed blind round from a second provider. If none is available, stop before shipping and report the candidate as unrefuted.

@@ -24,6 +24,7 @@ Answer a question too wide or too deep for an ordinary `fw` pass. Every fact com
 ## Rules
 
 - Read-only: zero repository edits and zero mutating commands on live systems. Remove probe artifacts afterward.
+- Trusted repositories (the user's own or confirmed by them) run probes and builds normally in an isolated worktree or temp directory. Untrusted or contributor-controlled code runs only inside OS isolation (container, VM, or OS sandbox) without credentials, or falls back to static read-only inspection. State which case applies in every worker brief.
 - User-invoked only: run when the user names this door, or when a coordinator brief relays that explicit request. Never start or suggest it from `fw`, `fu`, `fg`, `fc`, a PR, a checkpoint, or a release gate.
 - Ultra means a stricter process, not a bigger model. Keep the standard 2-axis routing and effort levels from `swarm`, and never raise effort or switch to a flagship tier because this door was invoked. The Fable verification lane belongs to `fcu` alone.
 - Zero guessing and zero summary-trusting: docs, comments, commit messages, and worker reports are leads until the source confirms them.
