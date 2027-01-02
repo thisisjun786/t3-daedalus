@@ -341,6 +341,17 @@ describe('goal archive', () => {
     assert.equal(readFileSync(fx.ledger, 'utf8'), raw);
   });
 
+  it('keeps an edit that lands while the ledger is being copied', () => {
+    const { fx, raw, archive } = start();
+    // The clock is read after the ledger, so this edit lands between the snapshot and the removal.
+    const now = { toISOString: () => { writeFileSync(fx.ledger, `${raw}\n`); return NOW.toISOString(); } };
+    for (const run of [() => archive({ now }), () => initGoal(fx.root, { milestone: 'm1', ledger: fx.ledger, force: true, now })]) {
+      writeFileSync(fx.ledger, raw);
+      assert.throws(run, { code: 'LEDGER_CHANGED' });
+      assert.equal(readFileSync(fx.ledger, 'utf8'), `${raw}\n`);
+    }
+  });
+
   it('treats a dangling symlink as an existing ledger everywhere', () => {
     const { fx, archive } = start();
     rmSync(fx.ledger);
@@ -418,6 +429,10 @@ describe('stale HEAD', () => {
     const fresh = checkHeadFreshness(clone);
     assert.deepEqual([fresh.state, fresh.ahead, fresh.behind], ['unknown', 1, 1]);
     const res = initGoal(clone, { milestone: 'm1', ledger: fx.ledger });
+    writeJson(fx.ledger, { ...ledgerOf([{ id: 'core/a', do: ['T1'] }], [track('T1')]), base: res.base });
+    const live = checkGoal(clone, { ledger: fx.ledger, gh: true, runGh: ([kind]) => (kind === 'api' ? JSON.stringify({ sha: FAKE_SHA }) : '[]') });
+    assert.match(live.warnings.join(), /shallow clone cannot tell whether local HEAD contains it/);
+    assert.doesNotMatch(live.warnings.join(), /does not contain/);
     assert.match(res.warnings.join(), /cannot be compared with origin\/main .*may be stale/);
   });
 
@@ -796,6 +811,11 @@ describe('goal check', () => {
     git(fx.root, 'branch', '-q', '-m', 'main', 'trunk');
     assert.match(issuesOf(final), /^final: no default branch found/);
     git(fx.root, 'branch', '-q', '-m', 'trunk', 'main');
+    // A leftover master must not approve itself while main exists.
+    git(fx.root, 'checkout', '-q', '-b', 'master', 'HEAD~1');
+    assert.match(issuesOf(final), /^final: HEAD \(\w+\) is not refs\/heads\/main/m);
+    git(fx.root, 'checkout', '-q', 'main');
+    git(fx.root, 'branch', '-q', '-D', 'master');
     prove('  ');
     assert.match(issuesOf(final), /gate "G1" has no proof/);
 

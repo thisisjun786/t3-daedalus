@@ -86,8 +86,21 @@ function ledgerPresent(path) {
 
 const failDangling = (path) => fail(`Goal ledger is a dangling symlink: ${path}. Restore its target or remove the link`, 'LEDGER_DANGLING');
 
-/** Copy a ledger byte for byte into the private archive beside it, never replacing an earlier copy. */
-function copyToArchive(path, raw, { project, suffix, now }) {
+function syncToDisk(path, flags) {
+  const fd = openSync(path, flags);
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Copy a ledger byte for byte into the private archive beside it, never replacing an earlier copy. On return the copy
+ * is on disk and still matches the ledger, so the caller may remove or replace the original.
+ */
+function copyToArchive(path, { project, suffix, now }) {
+  const raw = readFileSync(path);
   let ledger = null;
   try {
     ledger = JSON.parse(raw.toString('utf8'));
@@ -116,16 +129,15 @@ function copyToArchive(path, raw, { project, suffix, now }) {
     }
     try {
       writeFileAtomic(target, raw, { mode: 0o600 });
-      // The original goes away next, so the copy must be on disk first.
-      const fd = openSync(target, 'r+');
-      try {
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
+      syncToDisk(target, 'r+');
+      // The name must survive a crash as well, and so must a new archive directory. Windows cannot sync a directory.
+      if (process.platform !== 'win32') for (const dir of [realFolder, dirname(path)]) syncToDisk(dir, 'r');
     } catch (err) {
       rmSync(target, { force: true });
       throw err;
+    }
+    if (!readFileSync(path).equals(raw)) {
+      fail(`The goal ledger changed while it was being archived, so it was kept. Run the command again. Earlier copy: ${target}`, 'LEDGER_CHANGED');
     }
     return target;
   }
@@ -437,6 +449,8 @@ const commitOf = (git, rev) => {
   return res.ok ? res.stdout.trim() : null;
 };
 
+const isShallow = (git) => git(['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true';
+
 /** A probe must answer from local objects. In a partial clone, git would otherwise fetch what is missing. */
 const localGit = (root) => (args) => runGit(root, args, { env: { GIT_NO_LAZY_FETCH: '1' } });
 
@@ -455,8 +469,7 @@ export function checkHeadFreshness(root) {
   const [ahead, behind] = counts.stdout.trim().split(/\s+/).map(Number);
   if (ahead && behind) {
     // Cut history can hide the common ancestor, which makes an ordinary checkout look diverged.
-    const shallow = git(['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true';
-    return { state: shallow ? 'unknown' : 'diverged', ...at, ahead, behind };
+    return { state: isShallow(git) ? 'unknown' : 'diverged', ...at, ahead, behind };
   }
   return { state: ahead ? 'ahead' : behind ? 'behind' : 'same', ...at, ahead, behind };
 }
@@ -524,11 +537,18 @@ function liveHeadWarnings(map, root, runGh) {
   if (res.error) return [`the live default branch was not checked: ${res.error}`];
   const sha = res.data?.sha;
   if (typeof sha !== 'string' || !FULL_COMMIT_RE.test(sha)) return [];
-  if (localGit(root)(['merge-base', '--is-ancestor', sha, 'HEAD']).ok) return [];
-  return [`the default branch of ${map.project.repo} is at ${short(sha)} on GitHub, which local HEAD does not contain; run \`git pull --ff-only\``];
+  const git = localGit(root);
+  if (git(['merge-base', '--is-ancestor', sha, 'HEAD']).ok) return [];
+  const live = `the default branch of ${map.project.repo} is at ${short(sha)} on GitHub`;
+  if (isShallow(git)) return [`${live}, and this shallow clone cannot tell whether local HEAD contains it; run \`git fetch --unshallow\``];
+  return [`${live}, which local HEAD does not contain; run \`git pull --ff-only\``];
 }
 
-/** The default branch that --final scores, or null. Falling back to HEAD would let any checkout approve itself. */
+/**
+ * The default branch that --final scores, or null. With no remote ref, main wins over master in a fixed order: letting
+ * the checked-out branch decide would let a leftover master pass. Falling back to HEAD would let any checkout
+ * approve itself.
+ */
 function resolveFinalRef(root) {
   const git = (args) => runGit(root, args);
   for (const ref of [...remoteDefaultRefs(git), 'refs/heads/main', 'refs/heads/master']) {
@@ -727,7 +747,7 @@ function seedLedger(dir, fresh, { milestone, ledger, force, allowStaleHead, now 
     gates: [],
   };
   const backup = present
-    ? copyToArchive(path, readFileSync(path), { project: map.project.id, suffix: '-pre-force', now })
+    ? copyToArchive(path, { project: map.project.id, suffix: '-pre-force', now })
     : null;
   writePrivateJson(path, data);
   return {
@@ -761,11 +781,7 @@ export function archiveGoal(dir = process.cwd(), { ledger, label, now = new Date
   const present = ledgerPresent(path);
   if (!present) fail(`Goal ledger not found: ${path}`, 'LEDGER_NOT_FOUND');
   if (present === 'dangling') failDangling(path);
-  const raw = readFileSync(path);
-  const archived = copyToArchive(path, raw, { project, suffix: label === undefined ? '' : `_${label}`, now });
-  if (!readFileSync(path).equals(raw)) {
-    fail(`The goal ledger changed while it was being archived, so it was kept. Run archive again. Earlier copy: ${archived}`, 'LEDGER_CHANGED');
-  }
+  const archived = copyToArchive(path, { project, suffix: label === undefined ? '' : `_${label}`, now });
   rmSync(path);
   return { path, archived };
 }
